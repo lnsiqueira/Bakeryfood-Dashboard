@@ -152,6 +152,12 @@ label {
     color: var(--muted);
 }
 
+.aviso-falhas {
+    color: #c0392b;
+    font-size: 0.85rem;
+    margin-top: 6px;
+}
+
 /* ====== TOTAIS ====== */
 .totals-grid {
     display: grid;
@@ -209,10 +215,8 @@ label {
         <p class="company-text">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
             confeitaria e food service, levando inovação e qualidade ao varejo alimentar.
-
         </p>
-         <p class="company-text"> Version 1.2</p>
-       
+        <p class="company-text">Version 1.3</p>
     </div>
 
     <div class="card selection-screen" id="selectionScreen">
@@ -220,33 +224,8 @@ label {
 
         <div class="form-group">
             <label>Unidade</label>
-            <select id="unidade" class="form-control">
-                <option value="">Selecione</option>
-                <option>Lapa</option>
-                <option>Granja Viana</option>
-                <option>Einstein</option>
-                <option>Saude</option>
-                <option>Pompeia</option>
-                <option>Higienopolis</option>
-                <option>Alphaville</option>
-                <option>Guarulhos</option>
-                <option>Jabaquara</option>
-                <option>9 Julho</option>
-                <option>Itau</option>
-                <option>Analia Franco</option>
-                <option>São Joaquim</option>
-                <option>Pinheiro Neto</option>
-                <option>SBC</option>
-                <option>HSL-MORUMBI</option>
-                <option>São Camilo - Pompeia</option>
-                <option>São Caetano</option>
-                <option>Hospital Brasil</option>
-                <option>Santana</option>
-                <option>Einstein Morato</option>
-                <option>Band</option>
-                <option>B3 - Centro</option>
-                <option>BP</option>
-            </select>
+            <!-- opções geradas a partir do objeto "filiais", em ordem alfabética -->
+            <select id="unidade" class="form-control"></select>
         </div>
 
         <div class="form-group">
@@ -269,19 +248,25 @@ label {
 <div class="dashboard" id="dashboard">
     <button class="back-btn" onclick="voltar()">⬅ Voltar</button>
 
-    <button class="btn-primary" style="max-width:220px; margin-bottom:20px;" onclick="ativarModoTV()">
+    <button class="btn-primary" id="btnModoTV" style="max-width:220px; margin-bottom:20px;" onclick="ativarModoTV()">
         📺 Modo TV
     </button>
 
     <div class="header">
         <h1>Dona Deola</h1>
         <p id="periodoSelecionado"></p>
+        <p id="avisoFalhas" class="aviso-falhas"></p>
     </div>
 
     <div id="dashboardContent"></div>
 </div>
 
 <script>
+const API = 'https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas';
+//const API = 'http://localhost:5277/api/Vendas';
+
+const TODAS = '__todas__';
+
 const filiais = {
     "Lapa": "8urs76lF1QwjcNpi3CwD",
     "Granja Viana": "1743445467349",
@@ -311,21 +296,171 @@ const filiais = {
 
 let vendasChart, pagamentoChart, movimentoHoraChart;
 let autoRefreshInterval;
-let ultimaConsulta = null;
 let contextoAtual = null; // guarda filial, datas etc
 
 let ultimoTotalClientes = 0;
 let audioNovaVenda = new Audio('https://actions.google.com/sounds/v1/alarms/beep_short.ogg');
 
+// =============================
+// LISTA DE UNIDADES (ordenada)
+// =============================
+function montarListaUnidades() {
+    const select = document.getElementById('unidade');
+    select.innerHTML = '';
+
+    select.add(new Option('Selecione', ''));
+    select.add(new Option('Todas as unidades', TODAS));
+
+    Object.keys(filiais)
+        .sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base', numeric: true }))
+        .forEach(nome => select.add(new Option(nome, nome)));
+}
+
+function nomeExibicao(filialNome) {
+    return filialNome === TODAS ? 'Todas as unidades' : filialNome;
+}
+
+// =============================
+// BUSCA DE DADOS
+// =============================
+function lerJson(r) {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+}
+
+async function buscarFilial(filialId, di, df) {
+    const qs = `filialId=${encodeURIComponent(filialId)}&dtInicio=${di}&dtFim=${df}`;
+
+    const [resumo, hora] = await Promise.all([
+        fetch(`${API}/ListarResumoVendasPorTipoPagamento?${qs}`).then(lerJson),
+        fetch(`${API}/ResumoMovimentoPorHora?${qs}`).then(lerJson)
+    ]);
+
+    return { resumo, hora };
+}
+
+// Retorna { resumo, hora, falhas } para uma unidade ou para todas (consolidado)
+async function buscarDados(filialNome, di, df) {
+    if (filialNome !== TODAS) {
+        const dados = await buscarFilial(filiais[filialNome], di, df);
+        return { ...dados, falhas: [] };
+    }
+
+    const nomes = Object.keys(filiais);
+    const resultados = await Promise.allSettled(
+        nomes.map(nome => buscarFilial(filiais[nome], di, df))
+    );
+
+    const ok = [];
+    const falhas = [];
+
+    resultados.forEach((r, i) => {
+        if (r.status === 'fulfilled') ok.push(r.value);
+        else {
+            falhas.push(nomes[i]);
+            console.warn(`Falha ao buscar ${nomes[i]}:`, r.reason);
+        }
+    });
+
+    if (!ok.length) throw new Error('Nenhuma unidade respondeu');
+
+    return {
+        resumo: consolidarResumos(ok.map(x => x.resumo)),
+        hora: consolidarHoras(ok.map(x => x.hora)),
+        falhas
+    };
+}
+
+// =============================
+// CONSOLIDAÇÃO (Todas as unidades)
+// =============================
+function consolidarResumos(lista) {
+    let totalValor = 0;
+    let totalRegistros = 0;
+    const dias = new Map();
+    const pagamentos = new Map();
+
+    lista.forEach(r => {
+        totalValor += r.resumoGeral?.totalValor || 0;
+        totalRegistros += r.resumoGeral?.totalRegistros || 0;
+
+        (r.evolucaoDiaria || []).forEach(d => {
+            const chave = String(d.data).substring(0, 10);
+            const atual = dias.get(chave) || { data: d.data, totalValor: 0, totalRegistros: 0 };
+            atual.totalValor += d.totalValor || 0;
+            atual.totalRegistros += d.totalRegistros || 0;
+            dias.set(chave, atual);
+        });
+
+        (r.resumoPorPagamento || []).forEach(p => {
+            const atual = pagamentos.get(p.tipoPagamento) || {
+                tipoPagamento: p.tipoPagamento,
+                totalValor: 0,
+                totalRegistros: 0,
+                bandeirasMap: new Map()
+            };
+
+            atual.totalValor += p.totalValor || 0;
+            atual.totalRegistros += p.totalRegistros || 0;
+
+            (p.bandeiras || []).forEach(b => {
+                atual.bandeirasMap.set(
+                    b.bandeira,
+                    (atual.bandeirasMap.get(b.bandeira) || 0) + (b.totalValor || 0)
+                );
+            });
+
+            pagamentos.set(p.tipoPagamento, atual);
+        });
+    });
+
+    return {
+        resumoGeral: {
+            totalValor,
+            totalRegistros,
+            ticketMedio: totalRegistros ? totalValor / totalRegistros : 0
+        },
+        evolucaoDiaria: [...dias.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([, v]) => v),
+        resumoPorPagamento: [...pagamentos.values()]
+            .sort((a, b) => b.totalValor - a.totalValor)
+            .map(p => ({
+                tipoPagamento: p.tipoPagamento,
+                totalValor: p.totalValor,
+                totalRegistros: p.totalRegistros,
+                bandeiras: [...p.bandeirasMap.entries()]
+                    .map(([bandeira, valor]) => ({ bandeira, totalValor: valor }))
+                    .sort((a, b) => b.totalValor - a.totalValor)
+            }))
+    };
+}
+
+function consolidarHoras(listas) {
+    const horas = new Map();
+
+    listas.forEach(lista => {
+        (lista || []).forEach(x => {
+            const atual = horas.get(x.hora) || { hora: x.hora, totalRegistros: 0, totalValor: 0 };
+            atual.totalRegistros += x.totalRegistros || 0;
+            atual.totalValor += x.totalValor || 0;
+            horas.set(x.hora, atual);
+        });
+    });
+
+    return [...horas.values()].sort((a, b) => a.hora - b.hora);
+}
+
+// =============================
+// CARGA INICIAL
+// =============================
 async function carregarDashboard() {
-    console.log('btnCarregar');
     const btn = document.getElementById('btnCarregar');
     const filialNome = unidade.value;
-    const filialId = filiais[filialNome];
     const di = dataInicial.value;
     const df = dataFinal.value;
 
-    if (!filialId || !di || !df) {
+    if (!filialNome || !di || !df) {
         alert('Preencha todos os campos');
         return;
     }
@@ -335,17 +470,14 @@ async function carregarDashboard() {
         btn.classList.add('loading');
         btn.innerText = 'Carregando...';
 
-        const url = `https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas/ListarResumoVendasPorTipoPagamento?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-        //const url = `http://localhost:5277/api/Vendas/ListarResumoVendasPorTipoPagamento?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-
-        const res = await fetch(url);
-        const dados = await res.json();
-        ultimoTotalClientes = dados.resumoGeral.totalRegistros;
+        const dados = await buscarDados(filialNome, di, df);
+        ultimoTotalClientes = dados.resumo.resumoGeral.totalRegistros;
 
         criarDashboard(dados, filialNome, di, df);
 
         selectionScreen.style.display = 'none';
         dashboard.style.display = 'block';
+
         // inicia atualização automática (a cada 15s)
         iniciarAutoRefresh();
 
@@ -368,43 +500,31 @@ function iniciarAutoRefresh() {
     }, 15000); // 15 segundos (pode mudar)
 }
 
-async function atualizarDashboard(primeiraCarga = false) {
-  try {
-    const { filialNome, di, df } = contextoAtual;
-    const filialId = filiais[filialNome];
+async function atualizarDashboard() {
+    try {
+        const { filialNome, di, df } = contextoAtual;
+        const dados = await buscarDados(filialNome, di, df);
 
-    const urlResumo = `https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas/ListarResumoVendasPorTipoPagamento?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-    //const urlResumo = `http://localhost:5277/api/Vendas/ListarResumoVendasPorTipoPagamento?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
+        const novoTotalClientes = dados.resumo.resumoGeral.totalRegistros;
+        if (novoTotalClientes > ultimoTotalClientes) {
+            tocarSomNovaVenda();
+        }
+        ultimoTotalClientes = novoTotalClientes;
 
-    const urlHora = `https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas/ResumoMovimentoPorHora?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-    //const urlHora = `http://localhost:5277/api/Vendas/ResumoMovimentoPorHora?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-
-    const [resResumo, resHora] = await Promise.all([
-      fetch(urlResumo).then(r => r.json()),
-      fetch(urlHora).then(r => r.json())
-    ]);
-
-    if (primeiraCarga) {
-      criarDashboard(resResumo, filialNome, di, df);
-      selectionScreen.style.display = 'none';
-      dashboard.style.display = 'block';
-    } else {
-    const novoTotalClientes = resResumo.resumoGeral.totalRegistros;
-
-    if (novoTotalClientes > ultimoTotalClientes) {
-        tocarSomNovaVenda();
+        mostrarFalhas(dados.falhas);
+        atualizarTotais(dados.resumo.resumoGeral);
+        atualizarGraficoVendas(dados.resumo.evolucaoDiaria);
+        atualizarGraficoPagamento(dados.resumo.resumoPorPagamento);
+        atualizarGraficoMovimentoHoraComDados(dados.hora);
+    } catch (e) {
+        console.error(e);
     }
+}
 
-    ultimoTotalClientes = novoTotalClientes;
-
-      atualizarTotais(resResumo.resumoGeral);
-      atualizarGraficoVendas(resResumo.evolucaoDiaria);
-      atualizarGraficoPagamento(resResumo.resumoPorPagamento);
-      atualizarGraficoMovimentoHoraComDados(resHora);
-    }
-  } catch (e) {
-    console.error(e);
-  }
+function mostrarFalhas(falhas) {
+    avisoFalhas.innerText = falhas && falhas.length
+        ? `Sem resposta de: ${falhas.join(', ')} (valores sem essas unidades)`
+        : '';
 }
 
 function tocarSomNovaVenda() {
@@ -417,21 +537,24 @@ function tocarSomNovaVenda() {
 }
 
 function criarDashboard(dados, filialNome, di, df) {
-    periodoSelecionado.innerText = `Período: ${di} a ${df} | Unidade: ${filialNome}`;
+    const resumo = dados.resumo;
+
+    periodoSelecionado.innerText = `Período: ${di} a ${df} | Unidade: ${nomeExibicao(filialNome)}`;
+    mostrarFalhas(dados.falhas);
 
     dashboardContent.innerHTML = `
         <div class="totals-grid">
             <div class="total-box">
                 <div>Total Geral</div>
-                <div class="total-value">R$ ${dados.resumoGeral.totalValor.toLocaleString('pt-BR',{minimumFractionDigits:2})}</div>
+                <div class="total-value">R$ ${resumo.resumoGeral.totalValor.toLocaleString('pt-BR',{minimumFractionDigits:2})}</div>
             </div>
             <div class="total-box">
                 <div>Clientes</div>
-                <div class="total-value">${dados.resumoGeral.totalRegistros}</div>
+                <div class="total-value">${resumo.resumoGeral.totalRegistros}</div>
             </div>
             <div class="total-box">
                 <div>Ticket Médio</div>
-                <div class="total-value">R$ ${dados.resumoGeral.ticketMedio.toLocaleString('pt-BR',{minimumFractionDigits:2})}</div>
+                <div class="total-value">R$ ${resumo.resumoGeral.ticketMedio.toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2})}</div>
             </div>
         </div>
 
@@ -445,31 +568,23 @@ function criarDashboard(dados, filialNome, di, df) {
                 <h3>Pagamento</h3>
                 <div class="chart-wrapper"><canvas id="pagamentoChart"></canvas></div>
             </div>
-           <div class="chart-card">
-                <h3>Horários de Maior Movimentação</h3>
-                <div class="chart-wrapper">
-                    <canvas id="movimentoHoraChart"></canvas>
-                </div>
-            </div>
 
+            <div class="chart-card">
+                <h3>Horários de Maior Movimentação</h3>
+                <div class="chart-wrapper"><canvas id="movimentoHoraChart"></canvas></div>
+            </div>
         </div>
     `;
 
-    criarGraficoVendas(dados.evolucaoDiaria);
-    criarGraficoPagamento(dados.resumoPorPagamento);
-    carregarGraficoMovimentoHora(filialNome, di, df);
+    criarGraficoVendas(resumo.evolucaoDiaria);
+    criarGraficoPagamento(resumo.resumoPorPagamento);
+    criarGraficoMovimentoHora(dados.hora);
 }
 
-
-async function carregarGraficoMovimentoHora(filialNome, di, df) {
-    console.log('carregarGraficoMovimentoHora');
-    const filialId = filiais[filialNome];
-     console.log(filialId);
-     const url = `https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas/ResumoMovimentoPorHora?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-    //const url = `http://localhost:5277/api/Vendas/ResumoMovimentoPorHora?filialId=${filialId}&dtInicio=${di}&dtFim=${df}`;
-
-    const dados = await fetch(url).then(r => r.json());
-
+// =============================
+// GRÁFICOS
+// =============================
+function criarGraficoMovimentoHora(dados) {
     const labels = dados.map(x => `${x.hora.toString().padStart(2,'0')}:00`);
     const valores = dados.map(x => x.totalRegistros);
     const pico = valores.indexOf(Math.max(...valores));
@@ -499,13 +614,10 @@ async function carregarGraficoMovimentoHora(filialNome, di, df) {
 function criarGraficoVendas(dados) {
     if (vendasChart) vendasChart.destroy();
 
-    vendasChart = new Chart(vendasChartEl = document.getElementById('vendasChart'), {
+    vendasChart = new Chart(document.getElementById('vendasChart'), {
         type: 'bar',
         data: {
-          labels: dados.map(x => {
-                const d = new Date(x.data);
-                return d.toLocaleDateString('pt-BR');
-            }),
+            labels: dados.map(x => new Date(x.data).toLocaleDateString('pt-BR')),
             datasets: [{
                 data: dados.map(x => x.totalValor),
                 backgroundColor: '#FF6B35'
@@ -523,8 +635,8 @@ function criarGraficoVendas(dados) {
         }
     });
 }
-function criarGraficoPagamento(resumo) {
 
+function criarGraficoPagamento(resumo) {
     if (pagamentoChart) pagamentoChart.destroy();
 
     pagamentoChart = new Chart(document.getElementById('pagamentoChart'), {
@@ -540,11 +652,12 @@ function criarGraficoPagamento(resumo) {
             plugins: {
                 tooltip: {
                     callbacks: {
+                        // lê do gráfico (e não da variável local) para refletir as atualizações automáticas
                         afterLabel: ctx => {
-                            const item = resumo[ctx.dataIndex];
-                            if (!item.bandeiras.length) return '';
+                            const item = (pagamentoChart.$resumo || resumo)[ctx.dataIndex];
+                            if (!item || !item.bandeiras || !item.bandeiras.length) return '';
                             return item.bandeiras.map(b =>
-                                `${b.bandeira}: R$ ${b.totalValor.toLocaleString('pt-BR')}`
+                                `${b.bandeira}: R$ ${b.totalValor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                             );
                         }
                     }
@@ -553,6 +666,7 @@ function criarGraficoPagamento(resumo) {
             }
         }
     });
+    pagamentoChart.$resumo = resumo;
 }
 
 function atualizarTotais(resumo) {
@@ -566,44 +680,32 @@ function atualizarTotais(resumo) {
     cards[1].innerText = resumo.totalRegistros;
 
     cards[2].innerText =
-        `R$ ${resumo.ticketMedio.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
+        `R$ ${resumo.ticketMedio.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function atualizarGraficoVendas(dados) {
     if (!vendasChart) return;
 
-    vendasChart.data.labels = dados.map(x => {
-        const d = new Date(x.data);
-        return d.toLocaleDateString('pt-BR');
-    });
-
+    vendasChart.data.labels = dados.map(x => new Date(x.data).toLocaleDateString('pt-BR'));
     vendasChart.data.datasets[0].data = dados.map(x => x.totalValor);
 
     vendasChart.update();
 }
 
-// =============================
-// ATUALIZA gráfico pagamento
-// =============================
 function atualizarGraficoPagamento(resumo) {
     if (!pagamentoChart) return;
 
+    pagamentoChart.$resumo = resumo;
     pagamentoChart.data.labels = resumo.map(x => x.tipoPagamento);
     pagamentoChart.data.datasets[0].data = resumo.map(x => x.totalValor);
 
     pagamentoChart.update();
 }
 
-// =============================
-// ATUALIZA gráfico movimento/hora
-// =============================
 function atualizarGraficoMovimentoHoraComDados(dados) {
     if (!movimentoHoraChart) return;
 
-    const labels = dados.map(x =>
-        `${x.hora.toString().padStart(2, '0')}:00`
-    );
-
+    const labels = dados.map(x => `${x.hora.toString().padStart(2, '0')}:00`);
     const valores = dados.map(x => x.totalRegistros);
     const pico = valores.indexOf(Math.max(...valores));
 
@@ -615,7 +717,9 @@ function atualizarGraficoMovimentoHoraComDados(dados) {
     movimentoHoraChart.update();
 }
 
-
+// =============================
+// NAVEGAÇÃO / MODO TV
+// =============================
 function voltar() {
     if (autoRefreshInterval) {
         clearInterval(autoRefreshInterval);
@@ -633,12 +737,10 @@ function ativarModoTV() {
             .then(() => {
                 document.body.style.padding = '10px';
 
-                // esconde botões
                 const backBtn = document.querySelector('.back-btn');
                 if (backBtn) backBtn.style.display = 'none';
 
-                const tvBtn = document.querySelector('[onclick=\"ativarModoTV()\"]');
-                if (tvBtn) tvBtn.innerText = '❌ Sair do Modo TV';
+                btnModoTV.innerText = '❌ Sair do Modo TV';
             })
             .catch(err => {
                 alert('Erro ao ativar tela cheia');
@@ -650,18 +752,19 @@ function ativarModoTV() {
 }
 
 document.addEventListener('fullscreenchange', () => {
-        if (!document.fullscreenElement) {
-            document.body.style.padding = '20px';
+    if (!document.fullscreenElement) {
+        document.body.style.padding = '20px';
 
-            const backBtn = document.querySelector('.back-btn');
-            if (backBtn) backBtn.style.display = 'inline-block';
+        const backBtn = document.querySelector('.back-btn');
+        if (backBtn) backBtn.style.display = 'inline-block';
 
-            const tvBtn = document.querySelector('[onclick="ativarModoTV()"]');
-            if (tvBtn) tvBtn.innerText = '📺 Modo TV';
-        }
-    });
+        btnModoTV.innerText = '📺 Modo TV';
+    }
+});
 
 window.onload = () => {
+    montarListaUnidades();
+
     const hoje = new Date().toISOString().split('T')[0];
     dataInicial.value = hoje;
     dataFinal.value = hoje;
