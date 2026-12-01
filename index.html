@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+]<!DOCTYPE html>
 <html lang="pt-br">
 <head>
 <meta charset="UTF-8" />
@@ -203,6 +203,95 @@ label {
 .chart-wrapper {
     height: 340px;
 }
+
+/* ====== RANKING ====== */
+.ranking-card {
+    grid-column: 1 / -1;
+}
+
+.ranking-lista {
+    display: grid;
+    grid-template-rows: repeat(5, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    column-gap: 40px;
+    row-gap: 14px;
+}
+
+@media (max-width: 900px) {
+    .ranking-lista {
+        grid-template-rows: none;
+        grid-auto-flow: row;
+    }
+}
+
+.ranking-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.ranking-pos {
+    flex: 0 0 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #f1f1f1;
+    color: var(--muted);
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ranking-item.top3 .ranking-pos {
+    background: var(--primary);
+    color: #fff;
+}
+
+.ranking-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.ranking-linha {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.95rem;
+}
+
+.ranking-nome {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ranking-valor {
+    font-weight: 700;
+    color: var(--primary);
+    white-space: nowrap;
+}
+
+.ranking-barra {
+    height: 6px;
+    background: #f1f1f1;
+    border-radius: 3px;
+    margin: 6px 0 4px;
+    overflow: hidden;
+}
+
+.ranking-barra div {
+    height: 100%;
+    background: var(--primary-soft);
+    border-radius: 3px;
+    transition: width .6s;
+}
+
+.ranking-detalhe {
+    font-size: 0.8rem;
+    color: var(--muted);
+}
 </style>
 </head>
 
@@ -216,7 +305,7 @@ label {
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
             confeitaria e food service, levando inovação e qualidade ao varejo alimentar.
         </p>
-        <p class="company-text">Version 1.3</p>
+        <p class="company-text">Version 1.4</p>
     </div>
 
     <div class="card selection-screen" id="selectionScreen">
@@ -343,7 +432,7 @@ async function buscarFilial(filialId, di, df) {
 async function buscarDados(filialNome, di, df) {
     if (filialNome !== TODAS) {
         const dados = await buscarFilial(filiais[filialNome], di, df);
-        return { ...dados, falhas: [] };
+        return { ...dados, falhas: [], ranking: null };
     }
 
     const nomes = Object.keys(filiais);
@@ -355,7 +444,7 @@ async function buscarDados(filialNome, di, df) {
     const falhas = [];
 
     resultados.forEach((r, i) => {
-        if (r.status === 'fulfilled') ok.push(r.value);
+        if (r.status === 'fulfilled') ok.push({ nome: nomes[i], ...r.value });
         else {
             falhas.push(nomes[i]);
             console.warn(`Falha ao buscar ${nomes[i]}:`, r.reason);
@@ -367,8 +456,26 @@ async function buscarDados(filialNome, di, df) {
     return {
         resumo: consolidarResumos(ok.map(x => x.resumo)),
         hora: consolidarHoras(ok.map(x => x.hora)),
+        ranking: montarRanking(ok),
         falhas
     };
+}
+
+// Top 10 unidades por valor vendido no período
+function montarRanking(lista) {
+    return lista
+        .map(x => {
+            const totalValor = x.resumo.resumoGeral?.totalValor || 0;
+            const totalRegistros = x.resumo.resumoGeral?.totalRegistros || 0;
+            return {
+                nome: x.nome,
+                totalValor,
+                totalRegistros,
+                ticketMedio: totalRegistros ? totalValor / totalRegistros : 0
+            };
+        })
+        .sort((a, b) => b.totalValor - a.totalValor)
+        .slice(0, 10);
 }
 
 // =============================
@@ -513,6 +620,7 @@ async function atualizarDashboard() {
 
         mostrarFalhas(dados.falhas);
         atualizarTotais(dados.resumo.resumoGeral);
+        renderizarRanking(dados.ranking, dados.resumo.resumoGeral.totalValor);
         atualizarGraficoVendas(dados.resumo.evolucaoDiaria);
         atualizarGraficoPagamento(dados.resumo.resumoPorPagamento);
         atualizarGraficoMovimentoHoraComDados(dados.hora);
@@ -559,6 +667,12 @@ function criarDashboard(dados, filialNome, di, df) {
         </div>
 
         <div class="charts-container">
+            ${dados.ranking ? `
+            <div class="chart-card ranking-card">
+                <h3>Top 10 Unidades</h3>
+                <div class="ranking-lista" id="rankingLista"></div>
+            </div>` : ''}
+
             <div class="chart-card">
                 <h3>Evolução das Vendas</h3>
                 <div class="chart-wrapper"><canvas id="vendasChart"></canvas></div>
@@ -576,9 +690,44 @@ function criarDashboard(dados, filialNome, di, df) {
         </div>
     `;
 
+    renderizarRanking(dados.ranking, resumo.resumoGeral.totalValor);
     criarGraficoVendas(resumo.evolucaoDiaria);
     criarGraficoPagamento(resumo.resumoPorPagamento);
     criarGraficoMovimentoHora(dados.hora);
+}
+
+// =============================
+// RANKING
+// =============================
+function formatarReal(v) {
+    return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function renderizarRanking(ranking, totalGeral) {
+    const el = document.getElementById('rankingLista');
+    if (!el || !ranking) return;
+
+    const maior = ranking.length ? ranking[0].totalValor || 1 : 1;
+
+    el.innerHTML = ranking.map((u, i) => {
+        const largura = (u.totalValor / maior) * 100;
+        const participacao = totalGeral ? (u.totalValor / totalGeral) * 100 : 0;
+
+        return `
+            <div class="ranking-item ${i < 3 ? 'top3' : ''}">
+                <span class="ranking-pos">${i + 1}º</span>
+                <div class="ranking-info">
+                    <div class="ranking-linha">
+                        <span class="ranking-nome">${u.nome}</span>
+                        <span class="ranking-valor">${formatarReal(u.totalValor)}</span>
+                    </div>
+                    <div class="ranking-barra"><div style="width:${largura}%"></div></div>
+                    <div class="ranking-detalhe">
+                        ${u.totalRegistros} clientes | Ticket ${formatarReal(u.ticketMedio)} | ${participacao.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do total
+                    </div>
+                </div>
+            </div>`;
+    }).join('');
 }
 
 // =============================
