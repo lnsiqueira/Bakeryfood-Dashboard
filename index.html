@@ -250,18 +250,21 @@ label {
 }
 
 .mix-centro strong {
-    font-size: 1.15rem;
+    font-size: 0.95rem;
 }
 
 .mix-listas {
     display: grid;
-    grid-template-columns: 1fr 1.4fr;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
     margin-top: 20px;
 }
 
-@media (max-width: 600px) {
-    .mix-listas { grid-template-columns: 1fr; }
+/* "Por forma" em duas colunas para economizar altura */
+#mixTipos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
 }
 
 .mix-listas h4 {
@@ -277,7 +280,8 @@ label {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.88rem;
+    min-width: 0;
+    font-size: 0.85rem;
     padding: 4px 0;
     border-bottom: 1px solid #f1f1f1;
 }
@@ -303,14 +307,16 @@ label {
 }
 
 .mix-pct {
+    flex: 0 0 auto;
     font-weight: 700;
-    min-width: 48px;
+    min-width: 50px;
     text-align: right;
+    white-space: nowrap;
 }
 
 .mix-valor {
+    flex: 0 0 auto;
     color: var(--muted);
-    min-width: 96px;
     text-align: right;
     white-space: nowrap;
 }
@@ -422,7 +428,7 @@ label {
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
             confeitaria e food service, levando inovação e qualidade ao varejo alimentar.
         </p>
-        <p class="company-text">Version 1.8</p>
+        <p class="company-text">Version 1.9</p>
     </div>
 
     <div class="card selection-screen" id="selectionScreen">
