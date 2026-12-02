@@ -227,6 +227,100 @@ label {
     height: 340px;
 }
 
+/* ====== MIX DE PAGAMENTO ====== */
+.mix-grafico {
+    position: relative;
+    height: 300px;
+}
+
+.mix-centro {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+}
+
+.mix-centro small {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.mix-centro strong {
+    font-size: 1.15rem;
+}
+
+.mix-listas {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 24px;
+    margin-top: 20px;
+}
+
+@media (max-width: 600px) {
+    .mix-listas { grid-template-columns: 1fr; }
+}
+
+.mix-listas h4 {
+    font-size: 0.85rem;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+}
+
+.mix-linha {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.88rem;
+    padding: 4px 0;
+    border-bottom: 1px solid #f1f1f1;
+}
+
+.mix-cor {
+    flex: 0 0 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+
+.mix-nome {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mix-nome em {
+    font-style: normal;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.mix-pct {
+    font-weight: 700;
+    min-width: 48px;
+    text-align: right;
+}
+
+.mix-valor {
+    color: var(--muted);
+    min-width: 96px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.mix-vazio {
+    color: var(--muted);
+    text-align: center;
+    padding: 40px 0;
+}
+
 /* ====== RANKING ====== */
 .ranking-card {
     grid-column: 1 / -1;
@@ -328,7 +422,7 @@ label {
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
             confeitaria e food service, levando inovação e qualidade ao varejo alimentar.
         </p>
-        <p class="company-text">Version 1.7</p>
+        <p class="company-text">Version 1.8</p>
     </div>
 
     <div class="card selection-screen" id="selectionScreen">
@@ -412,7 +506,7 @@ const filiais = {
     "BP": "cOfPgf6ajwzfBaRJ7xMS"
 };
 
-let vendasChart, pagamentoChart, movimentoHoraChart;
+let vendasChart, pagamentoChart, movimentoHoraChart, mixChart;
 let autoRefreshInterval;
 let contextoAtual = null; // guarda filial, datas etc
 
@@ -653,6 +747,7 @@ async function atualizarDashboard() {
         atualizarGraficoVendas(dados.resumo.evolucaoDiaria);
         atualizarGraficoPagamento(dados.resumo.resumoPorPagamento);
         atualizarGraficoMovimentoHoraComDados(dados.hora);
+        renderizarMixPagamento(dados.resumo.resumoPorPagamento);
     } catch (e) {
         console.error(e);
     }
@@ -735,6 +830,11 @@ function criarDashboard(dados, filialNome, di, df) {
                 <h3>Horários de Maior Movimentação</h3>
                 <div class="chart-wrapper"><canvas id="movimentoHoraChart"></canvas></div>
             </div>
+
+            <div class="chart-card">
+                <h3>Participação por Forma de Pagamento</h3>
+                <div id="mixConteudo"></div>
+            </div>
         </div>
     `;
 
@@ -742,6 +842,7 @@ function criarDashboard(dados, filialNome, di, df) {
     criarGraficoVendas(resumo.evolucaoDiaria);
     criarGraficoPagamento(resumo.resumoPorPagamento);
     criarGraficoMovimentoHora(dados.hora);
+    renderizarMixPagamento(resumo.resumoPorPagamento);
 }
 
 // =============================
@@ -831,6 +932,164 @@ function criarGraficoVendas(dados) {
             }
         }
     });
+}
+
+// =============================
+// MIX DE PAGAMENTO (% por tipo + top 10 bandeiras)
+// =============================
+const CORES_TIPO = {
+    credito: '#FF6B35',
+    debito: '#2E86AB',
+    voucher: '#8E44AD',
+    pix: '#27AE60',
+    dinheiro: '#D4A017'
+};
+const CORES_EXTRA = ['#C0392B', '#16A085', '#7F8C8D', '#E67E22', '#34495E'];
+
+function normalizar(txt) {
+    return String(txt || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+function corDoTipo(tipo, i) {
+    const n = normalizar(tipo);
+    const chave = Object.keys(CORES_TIPO).find(k => n.includes(k));
+    return chave ? CORES_TIPO[chave] : CORES_EXTRA[i % CORES_EXTRA.length];
+}
+
+// mistura a cor com branco (fator 0 = cor original, 1 = branco)
+function clarear(hex, fator) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    const f = c => Math.round(c + (255 - c) * fator);
+    return `rgb(${f(r)}, ${f(g)}, ${f(b)})`;
+}
+
+function formatarPct(v) {
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+}
+
+function montarMix(resumo) {
+    const tipos = (resumo || [])
+        .filter(t => (t.totalValor || 0) > 0)
+        .sort((a, b) => b.totalValor - a.totalValor)
+        .map((t, i) => ({ ...t, cor: corDoTipo(t.tipoPagamento, i) }));
+
+    const total = tipos.reduce((s, t) => s + t.totalValor, 0);
+
+    // top 10 bandeiras (bandeira + forma de pagamento, ex.: Visa no crédito)
+    const todas = [];
+    tipos.forEach(t => (t.bandeiras || []).forEach(b => {
+        if ((b.totalValor || 0) > 0) {
+            todas.push({ bandeira: b.bandeira, tipo: t.tipoPagamento, totalValor: b.totalValor, corTipo: t.cor });
+        }
+    }));
+    todas.sort((a, b) => b.totalValor - a.totalValor);
+    const top10 = todas.slice(0, 10);
+
+    // anel externo: bandeiras do top 10 dentro de cada tipo + o restante do tipo
+    const externo = { labels: [], data: [], cores: [] };
+    tipos.forEach(t => {
+        const doTipo = top10.filter(b => b.tipo === t.tipoPagamento);
+        let soma = 0;
+
+        doTipo.forEach((b, i) => {
+            externo.labels.push(`${b.bandeira} (${t.tipoPagamento})`);
+            externo.data.push(b.totalValor);
+            externo.cores.push(clarear(t.cor, 0.15 + i * 0.12));
+            soma += b.totalValor;
+        });
+
+        const resto = t.totalValor - soma;
+        if (resto > 0.005) {
+            externo.labels.push(doTipo.length ? `Outras (${t.tipoPagamento})` : t.tipoPagamento);
+            externo.data.push(resto);
+            externo.cores.push(clarear(t.cor, 0.75));
+        }
+    });
+
+    return { tipos, total, top10, externo };
+}
+
+function renderizarMixPagamento(resumo) {
+    const el = document.getElementById('mixConteudo');
+    if (!el) return;
+
+    const mix = montarMix(resumo);
+
+    if (!mix.total) {
+        if (mixChart) { mixChart.destroy(); mixChart = null; }
+        el.innerHTML = '<div class="mix-vazio">Sem vendas no período</div>';
+        return;
+    }
+
+    // estrutura criada só uma vez; nas atualizações troca apenas os dados
+    if (!document.getElementById('mixChart')) {
+        if (mixChart) { mixChart.destroy(); mixChart = null; }
+        el.innerHTML = `
+            <div class="mix-grafico">
+                <canvas id="mixChart"></canvas>
+                <div class="mix-centro"><small>Total</small><strong id="mixTotal"></strong></div>
+            </div>
+            <div class="mix-listas">
+                <div><h4>Por forma</h4><div id="mixTipos"></div></div>
+                <div><h4>Top 10 bandeiras</h4><div id="mixBandeiras"></div></div>
+            </div>`;
+    }
+
+    mixTotal.innerText = formatarReal(mix.total);
+
+    mixTipos.innerHTML = mix.tipos.map(t => `
+        <div class="mix-linha">
+            <span class="mix-cor" style="background:${t.cor}"></span>
+            <span class="mix-nome">${t.tipoPagamento}</span>
+            <span class="mix-pct">${formatarPct(t.totalValor / mix.total * 100)}</span>
+        </div>`).join('');
+
+    mixBandeiras.innerHTML = mix.top10.length
+        ? mix.top10.map((b, i) => `
+            <div class="mix-linha">
+                <span class="mix-cor" style="background:${b.corTipo}"></span>
+                <span class="mix-nome">${i + 1}. ${b.bandeira} <em>${b.tipo}</em></span>
+                <span class="mix-valor">${formatarReal(b.totalValor)}</span>
+                <span class="mix-pct">${formatarPct(b.totalValor / mix.total * 100)}</span>
+            </div>`).join('')
+        : '<div class="mix-linha"><span class="mix-nome">Sem bandeiras no período</span></div>';
+
+    const datasets = [
+        // 1º dataset = anel externo (bandeiras)
+        { data: mix.externo.data, backgroundColor: mix.externo.cores, $labels: mix.externo.labels, borderWidth: 1 },
+        // 2º dataset = anel interno (formas de pagamento)
+        { data: mix.tipos.map(t => t.totalValor), backgroundColor: mix.tipos.map(t => t.cor), $labels: mix.tipos.map(t => t.tipoPagamento), borderWidth: 2 }
+    ];
+
+    if (mixChart) {
+        mixChart.$total = mix.total;
+        mixChart.data.datasets.forEach((ds, i) => Object.assign(ds, datasets[i]));
+        mixChart.update();
+        return;
+    }
+
+    mixChart = new Chart(document.getElementById('mixChart'), {
+        type: 'doughnut',
+        data: { datasets },
+        options: {
+            maintainAspectRatio: false,
+            cutout: '45%',
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => {
+                            const nome = ctx.dataset.$labels[ctx.dataIndex];
+                            const pct = ctx.raw / mixChart.$total * 100;
+                            return `${nome}: ${formatarReal(ctx.raw)} (${formatarPct(pct)})`;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    mixChart.$total = mix.total;
 }
 
 function criarGraficoPagamento(resumo) {
