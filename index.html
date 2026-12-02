@@ -108,27 +108,49 @@ label {
     position: relative;
 }
 
-.btn-primary.loading::after {
+.btn-primary.loading::before {
     content: '';
-    width: 22px;
-    height: 22px;
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    margin-right: 10px;
+    vertical-align: -3px;
     border: 3px solid rgba(255,255,255,.4);
-    border-top: 3px solid #fff;
+    border-top-color: #fff;
     border-radius: 50%;
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    animation: spin 1s linear infinite;
+    animation: spin .8s linear infinite;
 }
 
 @keyframes spin {
-    to { transform: rotate(360deg) translate(-50%, -50%); }
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
 }
 
 /* ====== DASHBOARD ====== */
 .dashboard {
     display: none;
+}
+
+.acoes-dashboard {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.acoes-dashboard .btn-primary {
+    width: auto;
+    min-width: 220px;
+}
+
+.btn-som.desligado {
+    background: #fff;
+    color: var(--muted);
+    border: 2px solid #ddd;
+}
+
+.btn-som.desligado:hover {
+    background: #f7f7f7;
 }
 
 .back-btn {
@@ -306,7 +328,7 @@ label {
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
             confeitaria e food service, levando inovação e qualidade ao varejo alimentar.
         </p>
-        <p class="company-text">Version 1.5</p>
+        <p class="company-text">Version 1.7</p>
     </div>
 
     <div class="card selection-screen" id="selectionScreen">
@@ -338,9 +360,15 @@ label {
 <div class="dashboard" id="dashboard">
     <button class="back-btn" onclick="voltar()">⬅ Voltar</button>
 
-    <button class="btn-primary" id="btnModoTV" style="max-width:220px; margin-bottom:20px;" onclick="ativarModoTV()">
-        📺 Modo TV
-    </button>
+    <div class="acoes-dashboard">
+        <button class="btn-primary" id="btnModoTV" onclick="ativarModoTV()">
+            📺 Modo TV
+        </button>
+
+        <button class="btn-primary btn-som desligado" id="btnSom" onclick="alternarSom()">
+            🔇 Alerta de venda: desligado
+        </button>
+    </div>
 
     <div class="header">
         <h1>Dona Deola</h1>
@@ -636,12 +664,31 @@ function mostrarFalhas(falhas) {
         : '';
 }
 
+// Alerta sonoro de nova venda: desligado por padrão
+let somAtivo = false;
+
+function alternarSom() {
+    somAtivo = !somAtivo;
+    atualizarBotaoSom();
+
+    // toca uma vez ao ligar: confirma o som e libera o áudio no navegador
+    if (somAtivo) tocarSomNovaVenda();
+}
+
+function atualizarBotaoSom() {
+    btnSom.classList.toggle('desligado', !somAtivo);
+    btnSom.innerText = somAtivo
+        ? '🔔 Alerta de venda: ligado'
+        : '🔇 Alerta de venda: desligado';
+}
+
 function tocarSomNovaVenda() {
-    try {
-        audioNovaVenda.currentTime = 0;
-        audioNovaVenda.play();
-    } catch (e) {
-        console.log("Som bloqueado pelo navegador");
+    if (!somAtivo) return;
+
+    audioNovaVenda.currentTime = 0;
+    const p = audioNovaVenda.play();
+    if (p && p.catch) {
+        p.catch(() => console.log('Som bloqueado pelo navegador'));
     }
 }
 
@@ -659,7 +706,7 @@ function criarDashboard(dados, filialNome, di, df) {
             </div>
             <div class="total-box">
                 <div>Clientes</div>
-                <div class="total-value">${resumo.resumoGeral.totalRegistros}</div>
+                <div class="total-value">${resumo.resumoGeral.totalRegistros.toLocaleString('pt-BR')}</div>
             </div>
             <div class="total-box">
                 <div>Ticket Médio</div>
@@ -724,7 +771,7 @@ function renderizarRanking(ranking, totalGeral) {
                     </div>
                     <div class="ranking-barra"><div style="width:${largura}%"></div></div>
                     <div class="ranking-detalhe">
-                        ${u.totalRegistros} clientes | Ticket ${formatarReal(u.ticketMedio)} | ${participacao.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do total
+                        ${u.totalRegistros.toLocaleString('pt-BR')} clientes | Ticket ${formatarReal(u.ticketMedio)} | ${participacao.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do total
                     </div>
                 </div>
             </div>`;
@@ -827,7 +874,7 @@ function atualizarTotais(resumo) {
     cards[0].innerText =
         `R$ ${resumo.totalValor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
 
-    cards[1].innerText = resumo.totalRegistros;
+    cards[1].innerText = resumo.totalRegistros.toLocaleString('pt-BR');
 
     cards[2].innerText =
         `R$ ${resumo.ticketMedio.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
