@@ -523,17 +523,98 @@ button, input, select { font: inherit; color: inherit; }
     .ranking-lista { grid-template-rows: none; grid-auto-flow: row; }
 }
 
+/* ====== CELULAR ====== */
+.so-mobile { display: none; }
+
 @media (max-width: 700px) {
-    .topbar { position: static; }
-    .topbar-inner, .filtros, .conteudo { padding-left: 12px; padding-right: 12px; }
+    .so-mobile { display: inline-flex; }
+    .so-desktop { display: none !important; }
+
+    /* cabeçalho compacto e fixo */
+    .topbar-inner {
+        padding: 8px 12px;
+        padding-top: calc(8px + env(safe-area-inset-top));
+        gap: 8px;
+        flex-wrap: nowrap;
+    }
+    .marca { min-width: 0; gap: 8px; }
+    .marca > div { min-width: 0; }
+    .marca img { width: 34px; height: 34px; flex-basis: 34px; }
+    .marca h1 { font-size: 1rem; }
+    .marca p {
+        font-size: .76rem;
+        line-height: 1.3;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    .status { padding: 6px; }
+    .status-txt { display: none; }
+
+    .acoes { flex-wrap: nowrap; gap: 6px; }
+    .acoes .btn { padding: 8px 10px; font-size: 1rem; }
+    .btn .rotulo { display: none; }
+
+    /* filtros recolhidos atrás do botão */
+    .filtros { display: none; padding: 4px 12px 12px; gap: 10px; }
+    .filtros-abertos .filtros { display: flex; }
     .filtros .campo { flex: 1 1 100%; }
-    .filtros .campo input, .filtros .campo select { width: 100%; min-width: 0; }
     .filtros label.campo:nth-of-type(2),
-    .filtros label.campo:nth-of-type(3) { flex: 1 1 calc(50% - 7px); }
-    .acoes { width: 100%; }
-    .acoes .btn { flex: 1; justify-content: center; }
-    .kpi { padding: 14px; }
-    .grafico { height: 250px; }
+    .filtros label.campo:nth-of-type(3) { flex: 1 1 calc(50% - 5px); }
+    .filtros .campo input,
+    .filtros .campo select { width: 100%; min-width: 0; }
+
+    /* atalhos de período numa linha só, com rolagem lateral */
+    .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip { flex: 0 0 auto; padding: 7px 12px; }
+
+    /* 16px evita o zoom automático do iPhone ao tocar no campo */
+    .campo select, .campo input { font-size: 16px; }
+
+    /* tela inicial */
+    .inicio { padding: 16px 12px; align-items: start; }
+    .inicio-card { padding: 24px 18px 20px; gap: 16px; border-radius: 16px; }
+    .inicio-logo { width: 88px; height: 88px; }
+
+    /* conteúdo */
+    .conteudo { padding: 12px 12px calc(28px + env(safe-area-inset-bottom)); }
+    .aviso { font-size: .8rem; padding: 8px 10px; margin-bottom: 12px; }
+
+    .kpis { gap: 10px; margin-bottom: 12px; }
+    .kpi { padding: 12px 14px; border-top-width: 3px; }
+    .kpi-rotulo { font-size: .68rem; }
+    .kpi-valor { font-size: 1.35rem; margin-top: 4px; }
+    .kpi-extra { font-size: .72rem; line-height: 1.3; }
+
+    .colunas, .coluna { gap: 12px; }
+    #cardRanking { margin-bottom: 12px; }
+    .card { padding: 14px; }
+    .card-cab { margin-bottom: 10px; }
+    .card-cab h2 { font-size: .95rem; }
+    .card-cab p { font-size: .76rem; }
+
+    .grafico { height: 220px; }
+    .mix-grafico { height: 230px; }
+
+    .ranking-item { padding: 6px 2px; gap: 10px; }
+    .ranking-pos { flex-basis: 28px; height: 28px; font-size: .75rem; }
+    .ranking-linha { font-size: .86rem; }
+    .ranking-barra { margin: 5px 0 3px; }
+    .ranking-detalhe { font-size: .72rem; }
+
+    #mixTipos { column-gap: 14px; }
+    .mix-linha { font-size: .8rem; gap: 6px; }
+    .mix-nome em { font-size: .72rem; }
+    .mix-valor { font-size: .74rem; }
+    .mix-pct { min-width: 42px; }
+}
+
+@media (max-width: 380px) {
+    .mix-valor { display: none; }
+    .kpi-valor { font-size: 1.2rem; }
 }
 </style>
 </head>
@@ -576,7 +657,7 @@ button, input, select { font: inherit; color: inherit; }
 
         <p class="inicio-rodape">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.0
+            confeitaria e food service.<br />Versão 2.1
         </p>
     </form>
 </section>
@@ -600,9 +681,10 @@ button, input, select { font: inherit; color: inherit; }
             <span class="status" id="status"><span class="dot"></span></span>
 
             <div class="acoes">
-                <button type="button" class="btn so-normal" id="btnAtualizar" title="Buscar os dados agora">⟳ Atualizar</button>
+                <button type="button" class="btn so-normal so-mobile" id="btnFiltros" title="Trocar unidade ou período" aria-expanded="false">☰<span class="rotulo"> Filtros</span></button>
+                <button type="button" class="btn so-normal" id="btnAtualizar" title="Buscar os dados agora">⟳<span class="rotulo"> Atualizar</span></button>
                 <button type="button" class="btn" id="btnSom" title="Tocar um bipe quando entrar venda nova"></button>
-                <button type="button" class="btn" id="btnTV" title="Tela cheia para TV">📺 Modo TV</button>
+                <button type="button" class="btn so-desktop" id="btnTV" title="Tela cheia para TV">📺 Modo TV</button>
             </div>
         </div>
 
@@ -821,6 +903,8 @@ const fmtDiaSemana = s => parseISO(s).toLocaleDateString('pt-BR', { weekday: 'lo
 
 function textoPeriodo(di, df) {
     if (di === df) return di === hojeISO() ? `Hoje, ${fmtData(di)}` : fmtData(di);
+    // mesmo ano: "26/11 a 02/12/2026" (cabe melhor no celular)
+    if (di.substring(0, 4) === df.substring(0, 4)) return `${fmtDataCurta(di)} a ${fmtData(df)}`;
     return `${fmtData(di)} a ${fmtData(df)}`;
 }
 
@@ -1137,11 +1221,17 @@ async function aplicarFiltro(parcial) {
     try {
         await carregar(ctx);
         salvarPref('unidade', ctx.filial);
+        if (window.innerWidth <= 700) abrirFiltros(false); // no celular, fecha depois de aplicar
     } catch (e) {
         console.error(e);
         sincronizarFiltros(); // volta os campos para o que está na tela
         $('erroFiltros').textContent = 'Não foi possível carregar. Tente de novo.';
     }
+}
+
+function abrirFiltros(abrir) {
+    document.body.classList.toggle('filtros-abertos', abrir);
+    $('btnFiltros').setAttribute('aria-expanded', abrir);
 }
 
 function atualizarAgora(silencioso = true) {
@@ -1187,7 +1277,8 @@ function atualizarStatus() {
     }
 
     el.className = 'status ' + classe;
-    el.innerHTML = `<span class="dot"></span>${texto}`;
+    el.innerHTML = `<span class="dot"></span><span class="status-txt">${texto}</span>`;
+    el.title = texto;
 }
 
 // =============================
@@ -1378,7 +1469,7 @@ function graficoPrincipal(r, hora) {
             },
             options: {
                 scales: {
-                    x: { grid: { display: false } },
+                    x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 10 } },
                     y: { beginAtZero: true, ticks: { callback: v => fmtRealCurto(v) } }
                 },
                 plugins: {
@@ -1422,7 +1513,7 @@ function graficoPrincipal(r, hora) {
         },
         options: {
             scales: {
-                x: { grid: { display: false } },
+                x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 10 } },
                 y: { beginAtZero: true, ticks: { callback: v => fmtInt(v) } }
             },
             plugins: {
@@ -1456,7 +1547,7 @@ function graficoHoras(hora) {
         },
         options: {
             scales: {
-                x: { grid: { display: false } },
+                x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 10 } },
                 y: { beginAtZero: true, ticks: { precision: 0, callback: v => fmtInt(v) } }
             },
             plugins: {
@@ -1524,7 +1615,7 @@ function graficoPagamento(resumo, totalGeral) {
         options: {
             indexAxis: 'y',
             scales: {
-                x: { beginAtZero: true, ticks: { callback: v => fmtRealCurto(v) } },
+                x: { beginAtZero: true, ticks: { maxTicksLimit: 5, callback: v => fmtRealCurto(v) } },
                 y: { grid: { display: false }, ticks: { font: { weight: '600' }, color: '#1F2430' } }
             },
             plugins: {
@@ -1669,7 +1760,9 @@ function tocarAlerta() {
 function atualizarBotaoSom() {
     const b = $('btnSom');
     b.classList.toggle('ativo', state.som);
-    b.textContent = state.som ? '🔔 Alerta: ligado' : '🔕 Alerta: desligado';
+    b.innerHTML = state.som
+        ? '🔔<span class="rotulo"> Alerta: ligado</span>'
+        : '🔕<span class="rotulo"> Alerta: desligado</span>';
     b.setAttribute('aria-pressed', state.som);
 }
 
@@ -1769,6 +1862,8 @@ function init() {
 
     // ações
     $('btnAtualizar').addEventListener('click', () => atualizarAgora(false));
+    $('btnFiltros').addEventListener('click', () =>
+        abrirFiltros(!document.body.classList.contains('filtros-abertos')));
     $('btnSom').addEventListener('click', alternarSom);
     $('btnTV').addEventListener('click', alternarModoTV);
     atualizarBotaoSom();
@@ -1801,4 +1896,3 @@ init();
 
 </body>
 </html>
-
