@@ -657,7 +657,7 @@ button, input, select { font: inherit; color: inherit; }
 
         <p class="inicio-rodape">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.1
+            confeitaria e food service.<br />Versão 2.2
         </p>
     </form>
 </section>
@@ -805,6 +805,8 @@ const API = 'https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.
 //const API = 'http://localhost:5277/api/Vendas';
 
 const INTERVALO_ATUALIZACAO = 15000; // 15 segundos
+const TEMPO_LIMITE = 20000;         // desiste de uma chamada que não responde em 20s
+const UNIDADES_EM_PARALELO = 4;     // "Todas": busca 4 unidades por vez (8 chamadas)
 const TODAS = '__todas__';
 
 const filiais = {
@@ -995,21 +997,63 @@ function validar(filial, di, df) {
 // =============================
 // BUSCA DE DADOS
 // =============================
-function lerJson(r) {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json();
+// fetch com tempo limite: sem isso, uma chamada perdida (comum no 4G ou com a tela
+// do celular bloqueada) deixa o painel "processando" para sempre
+async function buscarJson(url, tentativas = 2) {
+    for (let t = 1; t <= tentativas; t++) {
+        const controle = new AbortController();
+        const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE);
+
+        try {
+            const r = await fetch(url, { signal: controle.signal, cache: 'no-store' });
+            if (!r.ok) throw new Error(`a API respondeu com erro ${r.status}`);
+            return await r.json();
+        } catch (e) {
+            const motivo = e.name === 'AbortError'
+                ? `a API não respondeu em ${TEMPO_LIMITE / 1000}s`
+                : (e instanceof TypeError ? 'falha de rede' : e.message);
+            if (t === tentativas) throw new Error(motivo);
+            await new Promise(ok => setTimeout(ok, 800)); // tenta de novo
+        } finally {
+            clearTimeout(timer);
+        }
+    }
 }
 
 async function buscarFilial(filialId, di, df) {
     const qs = `filialId=${encodeURIComponent(filialId)}&dtInicio=${di}&dtFim=${df}`;
 
     const [resumo, hora] = await Promise.all([
-        fetch(`${API}/ListarResumoVendasPorTipoPagamento?${qs}`).then(lerJson),
-        fetch(`${API}/ResumoMovimentoPorHora?${qs}`).then(lerJson)
+        buscarJson(`${API}/ListarResumoVendasPorTipoPagamento?${qs}`),
+        buscarJson(`${API}/ResumoMovimentoPorHora?${qs}`)
     ]);
 
     return { resumo, hora: hora || [] };
 }
+
+// roda as tarefas em lotes de N, avisando o progresso
+async function emLotes(itens, n, tarefa, aoProgredir) {
+    const resultados = new Array(itens.length);
+    let proximo = 0, feitos = 0;
+
+    async function trabalhador() {
+        while (proximo < itens.length) {
+            const i = proximo++;
+            try {
+                resultados[i] = { status: 'fulfilled', value: await tarefa(itens[i]) };
+            } catch (e) {
+                resultados[i] = { status: 'rejected', reason: e };
+            }
+            feitos++;
+            if (aoProgredir) aoProgredir(feitos, itens.length);
+        }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(n, itens.length) }, trabalhador));
+    return resultados;
+}
+
+let aoProgredirCarga = null;
 
 // Retorna { resumo, hora, ranking, falhas, ... } para uma unidade ou para todas (consolidado)
 async function buscarDados(filialNome, di, df) {
@@ -1019,8 +1063,11 @@ async function buscarDados(filialNome, di, df) {
     }
 
     const nomes = Object.keys(filiais);
-    const resultados = await Promise.allSettled(
-        nomes.map(nome => buscarFilial(filiais[nome], di, df))
+    const resultados = await emLotes(
+        nomes,
+        UNIDADES_EM_PARALELO,
+        nome => buscarFilial(filiais[nome], di, df),
+        aoProgredirCarga
     );
 
     const ok = [];
@@ -1034,7 +1081,7 @@ async function buscarDados(filialNome, di, df) {
         }
     });
 
-    if (!ok.length) throw new Error('Nenhuma unidade respondeu');
+    if (!ok.length) throw new Error(`nenhuma unidade respondeu (${resultados[0].reason.message})`);
 
     return {
         resumo: consolidarResumos(ok.map(x => x.resumo)),
@@ -1174,7 +1221,7 @@ async function carregar(ctx, { silencioso = false } = {}) {
         agendarAtualizacao();
     } catch (e) {
         if (id === seqRequisicao) {
-            state.erro = true;
+            state.erro = e.message;
             atualizarStatus();
         }
         throw e;
@@ -1198,6 +1245,7 @@ async function entrar() {
     const btn = $('btnCarregar');
     btn.classList.add('loading');
     btn.textContent = 'Carregando...';
+    aoProgredirCarga = (feitas, total) => { btn.textContent = `Carregando ${feitas} de ${total} unidades...`; };
 
     try {
         await carregar({ filial, di, df });
@@ -1205,8 +1253,9 @@ async function entrar() {
         window.scrollTo(0, 0);
     } catch (e) {
         console.error(e);
-        $('erroInicio').textContent = 'Não foi possível carregar os dados. Verifique a conexão e tente de novo.';
+        $('erroInicio').textContent = `Não foi possível carregar: ${e.message}. Tente de novo.`;
     } finally {
+        aoProgredirCarga = null;
         btn.classList.remove('loading');
         btn.textContent = 'Ver painel';
     }
@@ -1225,7 +1274,7 @@ async function aplicarFiltro(parcial) {
     } catch (e) {
         console.error(e);
         sincronizarFiltros(); // volta os campos para o que está na tela
-        $('erroFiltros').textContent = 'Não foi possível carregar. Tente de novo.';
+        $('erroFiltros').textContent = `Não foi possível carregar: ${e.message}. Tente de novo.`;
     }
 }
 
@@ -1268,7 +1317,7 @@ function atualizarStatus() {
 
     if (state.erro) {
         classe = 'erro';
-        texto = hora ? `Falha ao atualizar · dados de ${hora}` : 'Falha ao carregar';
+        texto = hora ? `Falha ao atualizar (${state.erro}) · dados de ${hora}` : 'Falha ao carregar';
     } else if (ehAoVivo()) {
         classe = 'vivo';
         texto = `Ao vivo · ${hora}`;
