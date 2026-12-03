@@ -331,6 +331,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .kpi {
+    position: relative;
     background: var(--surface);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
@@ -360,14 +361,31 @@ button, input, select { font: inherit; color: inherit; }
 
 .kpi.destaque .kpi-valor { color: var(--primary); }
 
-.kpi-extra { font-size: .8rem; color: var(--muted); margin-top: 4px; min-height: 1.1em; }
+.kpi-extra { position: relative; font-size: .8rem; color: var(--muted); margin-top: 4px; min-height: 1.1em; }
 
-.kpi.flash { animation: flash 1.4s ease-out; }
+/* diferença desde a última atualização: aparece no lugar do texto de apoio por alguns segundos */
+.kpi-extra > span:first-child { transition: opacity .3s; }
+.kpi-extra.com-delta > span:first-child { opacity: 0; }
 
-@keyframes flash {
-    0%   { box-shadow: 0 0 0 3px rgba(255,107,53,.55), var(--shadow); }
-    100% { box-shadow: 0 0 0 0 rgba(255,107,53,0), var(--shadow); }
+.kpi-delta {
+    position: absolute;
+    left: 0;
+    top: -2px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: .8rem;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity .3s, transform .3s;
+    pointer-events: none;
 }
+
+.kpi-delta.positivo { background: #E9F7EF; color: #17794A; }
+.kpi-delta.negativo { background: #FDECEC; color: var(--erro); }
+.kpi-extra.com-delta .kpi-delta { opacity: 1; transform: none; }
 
 /* ====== CARDS ====== */
 .card {
@@ -438,6 +456,26 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .ranking-item.top3 .ranking-pos { background: var(--primary); color: #fff; }
+
+.ranking-nome-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+.ranking-mov {
+    flex: 0 0 auto;
+    font-size: .7rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ranking-mov.sobe  { background: #E9F7EF; color: #17794A; }
+.ranking-mov.desce { background: #FDECEC; color: var(--erro); }
+
+@media (prefers-reduced-motion: reduce) {
+    .kpi-delta,
+    .kpi-extra > span:first-child,
+    .ranking-barra span { transition: none !important; }
+}
 
 .ranking-info { flex: 1; min-width: 0; }
 
@@ -657,7 +695,7 @@ button, input, select { font: inherit; color: inherit; }
 
         <p class="inicio-rodape">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.2
+            confeitaria e food service.<br />Versão 2.3
         </p>
     </form>
 </section>
@@ -716,12 +754,12 @@ button, input, select { font: inherit; color: inherit; }
             <div class="kpi destaque" id="boxTotal">
                 <div class="kpi-rotulo">Faturamento</div>
                 <div class="kpi-valor" id="kpiTotal">–</div>
-                <div class="kpi-extra" id="kpiTotalExtra"></div>
+                <div class="kpi-extra"><span id="kpiTotalExtra"></span><span class="kpi-delta" id="deltaTotal"></span></div>
             </div>
             <div class="kpi" id="boxClientes">
                 <div class="kpi-rotulo">Clientes</div>
                 <div class="kpi-valor" id="kpiClientes">–</div>
-                <div class="kpi-extra" id="kpiClientesExtra"></div>
+                <div class="kpi-extra"><span id="kpiClientesExtra"></span><span class="kpi-delta" id="deltaClientes"></span></div>
             </div>
             <div class="kpi" id="boxTicket">
                 <div class="kpi-rotulo">Ticket médio</div>
@@ -1349,24 +1387,26 @@ function renderizar(dados, mudouContexto) {
 
     // KPIs
     const animar = !mudouContexto;
+    if (mudouContexto) limparDeltas();
     const dias = (r.evolucaoDiaria || []).length || 1;
     const multiDia = state.ctx.di !== state.ctx.df;
 
-    setKpi('boxTotal', 'kpiTotal', fmtReal(totalValor), animar);
+    setKpiNumero('kpiTotal', totalValor, fmtReal, animar, 'deltaTotal', fmtReal);
     $('kpiTotalExtra').textContent = multiDia ? `Média de ${fmtReal(totalValor / dias)} por dia` : '';
 
-    setKpi('boxClientes', 'kpiClientes', fmtInt(totalClientes), animar);
+    setKpiNumero('kpiClientes', totalClientes, v => fmtInt(Math.round(v)), animar, 'deltaClientes',
+        v => `${fmtInt(Math.round(v))} ${Math.round(v) === 1 ? 'cliente' : 'clientes'}`);
     $('kpiClientesExtra').textContent = dados.ranking
         ? `${dados.unidadesComVenda} de ${dados.totalUnidades} unidades com venda`
         : (multiDia ? `Média de ${fmtInt(Math.round(totalClientes / dias))} por dia` : '');
 
     const ticket = totalClientes ? totalValor / totalClientes : 0;
-    setKpi('boxTicket', 'kpiTicket', fmtReal(ticket), animar);
+    setKpiNumero('kpiTicket', ticket, fmtReal, animar);
     $('kpiTicketExtra').textContent = 'Faturamento ÷ clientes';
 
     const pico = (dados.hora || []).reduce((m, x) =>
         (x.totalRegistros || 0) > (m ? m.totalRegistros : 0) ? x : m, null);
-    setKpi('boxPico', 'kpiPico', pico ? `${pad(pico.hora)}h às ${pad(pico.hora + 1)}h` : '–', animar);
+    setKpi('kpiPico', pico ? `${pad(pico.hora)}h às ${pad(pico.hora + 1)}h` : '–');
     $('kpiPicoExtra').textContent = pico
         ? `${fmtInt(pico.totalRegistros)} clientes${multiDia ? ' somando o período' : ''}`
         : '';
@@ -1379,7 +1419,7 @@ function renderizar(dados, mudouContexto) {
 
     // ranking só em "Todas as unidades"
     $('cardRanking').hidden = !dados.ranking;
-    if (dados.ranking) renderizarRanking(dados.ranking, totalValor);
+    if (dados.ranking) renderizarRanking(dados.ranking, totalValor, animar);
 
     graficoPrincipal(r, dados.hora || []);
     graficoHoras(dados.hora || []);
@@ -1401,19 +1441,61 @@ function ajustarKpis() {
     document.querySelectorAll('.kpi-valor').forEach(ajustarFonte);
 }
 
-function setKpi(boxId, valorId, texto, animar) {
+const reduzirMovimento = () =>
+    !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+function setKpi(valorId, texto) {
     const el = $(valorId);
     if (el.textContent === texto) return;
     el.textContent = texto;
     el.title = texto;
     ajustarFonte(el);
+}
 
-    if (animar) {
-        const box = $(boxId);
-        box.classList.remove('flash');
-        void box.offsetWidth; // reinicia a animação
-        box.classList.add('flash');
-    }
+const contagens = {};
+
+// mostra o número novo "contando" a partir do anterior e, se pedido, o selo com a diferença
+function setKpiNumero(valorId, valor, fmt, animar, deltaId, fmtDelta) {
+    const el = $(valorId);
+    const anterior = el.$valor;
+    el.$valor = valor;
+
+    cancelAnimationFrame(contagens[valorId]);
+    el.textContent = fmt(valor);
+    el.title = el.textContent;
+    ajustarFonte(el); // o tamanho da fonte é definido pelo valor final
+
+    if (!animar || anterior == null || Math.abs(valor - anterior) < 0.005) return;
+
+    if (deltaId) mostrarDelta(deltaId, valor - anterior, fmtDelta);
+    if (reduzirMovimento()) return;
+
+    const inicio = performance.now();
+    const duracao = 900;
+    const passo = agora => {
+        const p = Math.min(1, (agora - inicio) / duracao);
+        const suave = 1 - Math.pow(1 - p, 3);
+        el.textContent = fmt(anterior + (valor - anterior) * suave);
+        if (p < 1) contagens[valorId] = requestAnimationFrame(passo);
+    };
+    el.textContent = fmt(anterior);
+    contagens[valorId] = requestAnimationFrame(passo);
+}
+
+function mostrarDelta(deltaId, diferenca, fmtDelta) {
+    const el = $(deltaId);
+    const linha = el.parentElement;
+
+    el.textContent = (diferenca > 0 ? '+' : '−') + fmtDelta(Math.abs(diferenca));
+    el.className = 'kpi-delta ' + (diferenca > 0 ? 'positivo' : 'negativo');
+
+    linha.classList.add('com-delta');
+    clearTimeout(el.$timer);
+    el.$timer = setTimeout(() => linha.classList.remove('com-delta'), 8000);
+}
+
+function limparDeltas() {
+    document.querySelectorAll('.kpi-extra.com-delta').forEach(l => l.classList.remove('com-delta'));
 }
 
 function mostrarFalhas(falhas) {
@@ -1429,10 +1511,52 @@ function mostrarFalhas(falhas) {
 // =============================
 // RANKING
 // =============================
-function renderizarRanking(ranking, totalGeral) {
-    const maior = ranking.length ? ranking[0].totalValor || 1 : 1;
+const DURACAO_SETA = 30000; // a seta de subida/descida fica 30s ao lado da loja
+const rankingMemoria = { posicoes: new Map(), movimentos: new Map() };
 
-    $('rankingLista').innerHTML = ranking.map((u, i) => {
+function seloMovimento(nome, agora) {
+    const m = rankingMemoria.movimentos.get(nome);
+    if (!m || m.ate < agora) return '';
+    if (m.tipo === 'novo') return '<span class="ranking-mov sobe" title="Entrou no Top 10">novo</span>';
+
+    const titulo = `${m.tipo === 'sobe' ? 'Subiu' : 'Caiu'} ${m.n} ${m.n === 1 ? 'posição' : 'posições'}`;
+    return `<span class="ranking-mov ${m.tipo}" title="${titulo}">${m.tipo === 'sobe' ? '▲' : '▼'}${m.n}</span>`;
+}
+
+function renderizarRanking(ranking, totalGeral, animar) {
+    const lista = $('rankingLista');
+    const maior = ranking.length ? ranking[0].totalValor || 1 : 1;
+    const agora = Date.now();
+    const mover = animar && !reduzirMovimento();
+
+    // onde cada loja estava na tela antes de redesenhar
+    const antes = new Map();
+    lista.querySelectorAll('.ranking-item').forEach(el => {
+        antes.set(el.dataset.unidade, {
+            rect: el.getBoundingClientRect(),
+            largura: el.querySelector('.ranking-barra span').style.width
+        });
+    });
+
+    // quem subiu, caiu ou entrou no Top 10 desde a última atualização
+    if (!animar) rankingMemoria.movimentos.clear();
+    else {
+        ranking.forEach((u, i) => {
+            const anterior = rankingMemoria.posicoes.get(u.nome);
+            if (anterior === undefined) {
+                if (rankingMemoria.posicoes.size) rankingMemoria.movimentos.set(u.nome, { tipo: 'novo', ate: agora + DURACAO_SETA });
+            } else if (anterior !== i) {
+                rankingMemoria.movimentos.set(u.nome, {
+                    tipo: anterior > i ? 'sobe' : 'desce',
+                    n: Math.abs(anterior - i),
+                    ate: agora + DURACAO_SETA
+                });
+            }
+        });
+    }
+    rankingMemoria.posicoes = new Map(ranking.map((u, i) => [u.nome, i]));
+
+    lista.innerHTML = ranking.map((u, i) => {
         const largura = (u.totalValor / maior) * 100;
         const participacao = totalGeral ? (u.totalValor / totalGeral) * 100 : 0;
 
@@ -1441,16 +1565,53 @@ function renderizarRanking(ranking, totalGeral) {
                 <span class="ranking-pos">${i + 1}º</span>
                 <span class="ranking-info">
                     <span class="ranking-linha">
-                        <span class="ranking-nome">${esc(u.nome)}</span>
+                        <span class="ranking-nome-wrap">
+                            <span class="ranking-nome">${esc(u.nome)}</span>
+                            ${seloMovimento(u.nome, agora)}
+                        </span>
                         <span class="ranking-valor">${fmtReal(u.totalValor)}</span>
                     </span>
-                    <span class="ranking-barra"><span style="width:${largura}%"></span></span>
+                    <span class="ranking-barra"><span style="width:${largura}%" data-largura="${largura}%"></span></span>
                     <span class="ranking-detalhe">
                         ${fmtInt(u.totalRegistros)} clientes · Ticket ${fmtReal(u.ticketMedio)} · ${fmtPct(participacao)} do total
                     </span>
                 </span>
             </button>`;
     }).join('');
+
+    if (!mover || !antes.size) return;
+
+    // desliza cada loja da posição antiga até a nova e cresce a barra a partir da largura antiga
+    lista.querySelectorAll('.ranking-item').forEach(el => {
+        const a = antes.get(el.dataset.unidade);
+
+        if (!a) {
+            el.animate(
+                [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+                { duration: 500, easing: 'ease-out' }
+            );
+            return;
+        }
+
+        const r = el.getBoundingClientRect();
+        const dx = a.rect.left - r.left;
+        const dy = a.rect.top - r.top;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+            el.style.position = 'relative';
+            el.style.zIndex = '1';
+            el.animate(
+                [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+                { duration: 700, easing: 'cubic-bezier(.2, .8, .2, 1)' }
+            ).onfinish = () => { el.style.position = ''; el.style.zIndex = ''; };
+        }
+
+        const barra = el.querySelector('.ranking-barra span');
+        if (a.largura && a.largura !== barra.dataset.largura) {
+            barra.style.width = a.largura;
+            void barra.offsetWidth; // aplica a largura antiga antes de animar
+            barra.style.width = barra.dataset.largura;
+        }
+    });
 }
 
 // =============================
@@ -1466,6 +1627,7 @@ if (window.Chart) {
     Chart.defaults.plugins.tooltip.padding = 10;
     Chart.defaults.plugins.tooltip.cornerRadius = 8;
     Chart.defaults.plugins.tooltip.displayColors = false;
+    if (reduzirMovimento()) Chart.defaults.animation = false;
 }
 
 // Cria o gráfico ou, se já existe com o mesmo formato, só troca os dados (sem piscar a tela)
