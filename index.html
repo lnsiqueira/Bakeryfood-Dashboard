@@ -695,7 +695,7 @@ button, input, select { font: inherit; color: inherit; }
 
         <p class="inicio-rodape">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.3
+            confeitaria e food service.<br />Versão 2.4
         </p>
     </form>
 </section>
@@ -1454,6 +1454,22 @@ function setKpi(valorId, texto) {
 
 const contagens = {};
 
+// anima o texto de um elemento do valor "de" até "para"
+function contar(el, de, para, fmt, duracao = 900) {
+    cancelAnimationFrame(el.$raf);
+    if (reduzirMovimento() || de === para) { el.textContent = fmt(para); return; }
+
+    const inicio = performance.now();
+    const passo = agora => {
+        const p = Math.min(1, (agora - inicio) / duracao);
+        const suave = 1 - Math.pow(1 - p, 3);
+        el.textContent = fmt(de + (para - de) * suave);
+        if (p < 1) el.$raf = requestAnimationFrame(passo);
+    };
+    el.textContent = fmt(de);
+    el.$raf = requestAnimationFrame(passo);
+}
+
 // mostra o número novo "contando" a partir do anterior e, se pedido, o selo com a diferença
 function setKpiNumero(valorId, valor, fmt, animar, deltaId, fmtDelta) {
     const el = $(valorId);
@@ -1512,7 +1528,7 @@ function mostrarFalhas(falhas) {
 // RANKING
 // =============================
 const DURACAO_SETA = 30000; // a seta de subida/descida fica 30s ao lado da loja
-const rankingMemoria = { posicoes: new Map(), movimentos: new Map() };
+const rankingMemoria = { posicoes: new Map(), movimentos: new Map(), valores: new Map() };
 
 function seloMovimento(nome, agora) {
     const m = rankingMemoria.movimentos.get(nome);
@@ -1569,15 +1585,29 @@ function renderizarRanking(ranking, totalGeral, animar) {
                             <span class="ranking-nome">${esc(u.nome)}</span>
                             ${seloMovimento(u.nome, agora)}
                         </span>
-                        <span class="ranking-valor">${fmtReal(u.totalValor)}</span>
+                        <span class="ranking-valor" data-campo="valor">${fmtReal(u.totalValor)}</span>
                     </span>
                     <span class="ranking-barra"><span style="width:${largura}%" data-largura="${largura}%"></span></span>
                     <span class="ranking-detalhe">
-                        ${fmtInt(u.totalRegistros)} clientes · Ticket ${fmtReal(u.ticketMedio)} · ${fmtPct(participacao)} do total
+                        <span data-campo="clientes">${fmtInt(u.totalRegistros)}</span> clientes · Ticket ${fmtReal(u.ticketMedio)} · ${fmtPct(participacao)} do total
                     </span>
                 </span>
             </button>`;
     }).join('');
+
+    // valores anteriores de cada loja, para os números contarem até o novo
+    const valoresAntes = rankingMemoria.valores;
+    rankingMemoria.valores = new Map(ranking.map(u => [u.nome, { valor: u.totalValor, clientes: u.totalRegistros }]));
+
+    if (animar) {
+        lista.querySelectorAll('.ranking-item').forEach(el => {
+            const v = valoresAntes.get(el.dataset.unidade);
+            const novo = rankingMemoria.valores.get(el.dataset.unidade);
+            if (!v || !novo) return;
+            contar(el.querySelector('[data-campo="valor"]'), v.valor, novo.valor, fmtReal);
+            contar(el.querySelector('[data-campo="clientes"]'), v.clientes, novo.clientes, x => fmtInt(Math.round(x)));
+        });
+    }
 
     if (!mover || !antes.size) return;
 
