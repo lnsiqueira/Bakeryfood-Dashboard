@@ -540,6 +540,134 @@ button, input, select { font: inherit; color: inherit; }
 .mix-pct { flex: 0 0 auto; font-weight: 700; min-width: 50px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mix-valor { flex: 0 0 auto; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+/* ====== DETALHE POR LOJA ====== */
+.card-cab-acao { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.card-cab-acao > div { min-width: 0; }
+.btn-detalhes { padding: 6px 12px; font-size: .85rem; flex: 0 0 auto; }
+
+.detalhe {
+    width: min(1180px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    margin: auto;
+    padding: 0;
+    border: none;
+    border-radius: 16px;
+    box-shadow: 0 20px 60px rgba(16,24,40,.25);
+    color: var(--text);
+    overflow: hidden;
+}
+
+.detalhe[open] { display: flex; flex-direction: column; }
+.detalhe::backdrop { background: rgba(17, 22, 33, .45); }
+
+.detalhe-cab {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--border);
+}
+
+.detalhe-cab > div:first-child { flex: 1; min-width: 0; }
+.detalhe-cab h2 { font-size: 1.1rem; }
+.detalhe-cab p { font-size: .82rem; color: var(--muted); margin-top: 2px; }
+.detalhe-acoes { display: flex; gap: 8px; flex: 0 0 auto; }
+
+.detalhe-nota {
+    margin: 12px 20px 0;
+    font-size: .8rem;
+    color: #8A5A00;
+    background: #FFF6E5;
+    border: 1px solid #F5D9A0;
+    border-radius: 8px;
+    padding: 8px 12px;
+}
+
+.detalhe-tabela-wrap { overflow: auto; flex: 1; min-height: 0; }
+
+.detalhe-tabela {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: .86rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.detalhe-tabela th,
+.detalhe-tabela td {
+    padding: 9px 14px;
+    text-align: right;
+    white-space: nowrap;
+    border-bottom: 1px solid #F1F2F4;
+    background: #fff;
+}
+
+.detalhe-tabela th:first-child,
+.detalhe-tabela td:first-child {
+    text-align: left;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-right: 1px solid var(--border);
+}
+
+.detalhe-tabela thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #F7F8FA;
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    cursor: pointer;
+    user-select: none;
+}
+
+.detalhe-tabela thead th:first-child { z-index: 3; }
+.detalhe-tabela thead th:hover { color: var(--text); }
+.detalhe-tabela thead th.ordenado { color: var(--primary-600); }
+.detalhe-tabela thead th .cor { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+
+.detalhe-tabela tbody tr:hover td { background: #FAFAFB; }
+.detalhe-tabela td.col-total { font-weight: 700; }
+.detalhe-tabela td.col-total .valor { color: var(--primary-600); }
+
+.detalhe-tabela .valor { display: block; }
+.detalhe-tabela .qtd { display: block; font-size: .74rem; color: var(--muted); margin-top: 1px; }
+.detalhe-tabela .zero { color: #C2C7CF; }
+
+.detalhe-tabela tfoot td {
+    position: sticky;
+    bottom: 0;
+    background: #FFF3EE;
+    font-weight: 700;
+    border-top: 2px solid var(--primary);
+    border-bottom: none;
+}
+
+.detalhe-tabela tfoot td:first-child { z-index: 3; }
+.detalhe-tabela tfoot .pct { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; margin-top: 1px; }
+
+@media (max-width: 700px) {
+    .detalhe {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100%;
+        max-height: 100%;
+        border-radius: 0;
+    }
+    .detalhe-cab { padding: 12px; padding-top: calc(12px + env(safe-area-inset-top)); flex-wrap: wrap; }
+    .detalhe-cab h2 { font-size: 1rem; }
+    .detalhe-acoes { width: 100%; }
+    .detalhe-acoes .btn { flex: 1; justify-content: center; }
+    .detalhe-nota { margin: 10px 12px 0; }
+    .detalhe-tabela { font-size: .8rem; }
+    .detalhe-tabela th, .detalhe-tabela td { padding: 8px 10px; }
+    .detalhe-tabela th:first-child, .detalhe-tabela td:first-child { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+}
+
 /* ====== MODO TV ====== */
 .modo-tv .filtros,
 .modo-tv .so-normal { display: none !important; }
@@ -695,7 +823,7 @@ button, input, select { font: inherit; color: inherit; }
 
         <p class="inicio-rodape">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.4
+            confeitaria e food service.<br />Versão 2.5
         </p>
     </form>
 </section>
@@ -816,9 +944,13 @@ button, input, select { font: inherit; color: inherit; }
                     </section>
 
                     <section class="card">
-                        <div class="card-cab">
-                            <h2>Participação por forma de pagamento</h2>
-                            <p>Anel interno: formas · anel externo: bandeiras</p>
+                        <div class="card-cab card-cab-acao">
+                            <div>
+                                <h2>Participação por forma de pagamento</h2>
+                                <p>Anel interno: formas · anel externo: bandeiras</p>
+                            </div>
+                            <button type="button" class="btn btn-detalhes so-normal" id="btnDetalhes" hidden
+                                    title="Valores e transações de cada loja por forma de pagamento">Detalhes por loja</button>
                         </div>
                         <div class="mix-grafico">
                             <canvas id="graficoMix"></canvas>
@@ -834,6 +966,24 @@ button, input, select { font: inherit; color: inherit; }
         </div>
     </main>
 </div>
+
+<!-- ================= DETALHE POR LOJA ================= -->
+<dialog class="detalhe" id="detalhe" aria-labelledby="detalheTitulo">
+    <div class="detalhe-cab">
+        <div>
+            <h2 id="detalheTitulo">Formas de pagamento por loja</h2>
+            <p id="detalheSub"></p>
+        </div>
+        <div class="detalhe-acoes">
+            <button type="button" class="btn" id="btnCsv" title="Baixar a tabela para abrir no Excel">⬇ Baixar CSV</button>
+            <button type="button" class="btn" id="btnFecharDetalhe" aria-label="Fechar">✕ Fechar</button>
+        </div>
+    </div>
+    <p class="detalhe-nota" id="detalheNota" hidden></p>
+    <div class="detalhe-tabela-wrap">
+        <table class="detalhe-tabela" id="detalheTabela"></table>
+    </div>
+</dialog>
 
 <script>
 // =============================
@@ -1125,6 +1275,7 @@ async function buscarDados(filialNome, di, df) {
         resumo: consolidarResumos(ok.map(x => x.resumo)),
         hora: consolidarHoras(ok.map(x => x.hora)),
         ranking: montarRanking(ok),
+        porUnidade: ok.map(x => ({ nome: x.nome, resumo: x.resumo })),
         unidadesComVenda: ok.filter(x => (x.resumo.resumoGeral?.totalRegistros || 0) > 0).length,
         totalUnidades: nomes.length,
         falhas
@@ -1425,6 +1576,192 @@ function renderizar(dados, mudouContexto) {
     graficoHoras(dados.hora || []);
     graficoPagamento(r.resumoPorPagamento || [], totalValor);
     graficoMix(r.resumoPorPagamento || []);
+
+    // detalhe por loja: só em "Todas as unidades"
+    state.porUnidade = dados.porUnidade || null;
+    $('btnDetalhes').hidden = !state.porUnidade;
+    if (!state.porUnidade && $('detalhe').open) $('detalhe').close();
+    else if ($('detalhe').open) renderizarDetalhe(); // atualiza a tabela aberta
+}
+
+// =============================
+// DETALHE POR LOJA (formas de pagamento)
+// =============================
+const FORMAS = [
+    { chave: 'debito',   nome: 'Débito' },
+    { chave: 'credito',  nome: 'Crédito' },
+    { chave: 'voucher',  nome: 'Voucher' },
+    { chave: 'pix',      nome: 'Pix' },
+    { chave: 'dinheiro', nome: 'Dinheiro' }
+];
+
+state.detalheOrdem = { col: 'total', desc: true };
+
+function chaveDaForma(tipo) {
+    const n = normalizar(tipo);
+    const f = FORMAS.find(f => n.includes(f.chave));
+    return f ? f.chave : 'outros';
+}
+
+// quantidade de transações: aceita os nomes de campo mais comuns da API
+function qtdTransacoes(p) {
+    const q = p.totalRegistros ?? p.quantidade ?? p.qtdTransacoes ?? p.totalTransacoes ?? p.qtd;
+    return typeof q === 'number' ? q : null;
+}
+
+function montarDetalhe() {
+    const linhas = (state.porUnidade || []).map(u => {
+        const l = { nome: u.nome, total: { valor: 0, qtd: 0 } };
+        (u.resumo.resumoPorPagamento || []).forEach(p => {
+            const k = chaveDaForma(p.tipoPagamento);
+            const c = l[k] || (l[k] = { valor: 0, qtd: 0, temQtd: false });
+            const q = qtdTransacoes(p);
+            c.valor += p.totalValor || 0;
+            if (q !== null) { c.qtd += q; c.temQtd = true; }
+            l.total.valor += p.totalValor || 0;
+            l.total.qtd += q || 0;
+        });
+        return l;
+    });
+
+    const colunas = FORMAS.slice();
+    if (linhas.some(l => l.outros && l.outros.valor)) colunas.push({ chave: 'outros', nome: 'Outros' });
+
+    const temQtd = linhas.some(l => colunas.some(c => l[c.chave] && l[c.chave].temQtd));
+
+    const total = { nome: 'Total', total: { valor: 0, qtd: 0 } };
+    linhas.forEach(l => {
+        total.total.valor += l.total.valor;
+        total.total.qtd += l.total.qtd;
+        colunas.forEach(c => {
+            const v = l[c.chave];
+            if (!v) return;
+            const t = total[c.chave] || (total[c.chave] = { valor: 0, qtd: 0 });
+            t.valor += v.valor;
+            t.qtd += v.qtd;
+        });
+    });
+
+    // ordenação
+    const { col, desc } = state.detalheOrdem;
+    linhas.sort((a, b) => {
+        if (col === 'nome') {
+            const r = a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base', numeric: true });
+            return desc ? -r : r;
+        }
+        const va = (a[col] || {}).valor || 0;
+        const vb = (b[col] || {}).valor || 0;
+        return desc ? vb - va : va - vb;
+    });
+
+    return { linhas, colunas, total, temQtd };
+}
+
+function celula(c, temQtd, classe = '') {
+    if (!c || !c.valor) {
+        return `<td class="${classe}"><span class="valor zero">–</span>${temQtd ? '<span class="qtd">&nbsp;</span>' : ''}</td>`;
+    }
+    const qtd = temQtd ? `<span class="qtd">${fmtInt(c.qtd)} ${c.qtd === 1 ? 'transação' : 'transações'}</span>` : '';
+    return `<td class="${classe}"><span class="valor">${fmtReal(c.valor)}</span>${qtd}</td>`;
+}
+
+function renderizarDetalhe() {
+    const { linhas, colunas, total, temQtd } = montarDetalhe();
+    const { col, desc } = state.detalheOrdem;
+    const seta = c => c === col ? (desc ? ' ▼' : ' ▲') : '';
+    const corDe = chave => CORES_TIPO[chave] || '#7F8C8D';
+
+    $('detalheSub').textContent =
+        `${textoPeriodo(state.ctx.di, state.ctx.df)} · ${linhas.length} unidades · toque no título de uma coluna para ordenar`;
+
+    const nota = $('detalheNota');
+    nota.hidden = temQtd;
+    nota.textContent = 'A API não está enviando a quantidade de transações por forma de pagamento, então a tabela mostra só os valores.';
+
+    $('detalheTabela').innerHTML = `
+        <thead>
+            <tr>
+                <th data-col="nome" class="${col === 'nome' ? 'ordenado' : ''}">Unidade${seta('nome')}</th>
+                ${colunas.map(c => `
+                    <th data-col="${c.chave}" class="${col === c.chave ? 'ordenado' : ''}">
+                        <span class="cor" style="background:${corDe(c.chave)}"></span>${c.nome}${seta(c.chave)}
+                    </th>`).join('')}
+                <th data-col="total" class="${col === 'total' ? 'ordenado' : ''}">Total${seta('total')}</th>
+            </tr>
+        </thead>
+        <tbody>
+            ${linhas.map(l => `
+                <tr>
+                    <td title="${esc(l.nome)}">${esc(l.nome)}</td>
+                    ${colunas.map(c => celula(l[c.chave], temQtd)).join('')}
+                    ${celula(l.total, temQtd, 'col-total')}
+                </tr>`).join('')}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td>Total</td>
+                ${colunas.map(c => {
+                    const t = total[c.chave];
+                    const pct = total.total.valor && t ? (t.valor / total.total.valor) * 100 : 0;
+                    return `<td>
+                        <span class="valor">${t && t.valor ? fmtReal(t.valor) : '–'}</span>
+                        ${temQtd ? `<span class="qtd">${fmtInt(t ? t.qtd : 0)} transações</span>` : ''}
+                        <span class="pct">${fmtPct(pct)} do total</span>
+                    </td>`;
+                }).join('')}
+                <td>
+                    <span class="valor">${fmtReal(total.total.valor)}</span>
+                    ${temQtd ? `<span class="qtd">${fmtInt(total.total.qtd)} transações</span>` : ''}
+                    <span class="pct">100%</span>
+                </td>
+            </tr>
+        </tfoot>`;
+}
+
+function abrirDetalhe() {
+    renderizarDetalhe();
+    const d = $('detalhe');
+    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    $('detalheTabela').parentElement.scrollTop = 0;
+}
+
+function ordenarDetalhe(col) {
+    const o = state.detalheOrdem;
+    if (o.col === col) o.desc = !o.desc;
+    else { o.col = col; o.desc = col !== 'nome'; } // valores do maior para o menor; nomes de A a Z
+    renderizarDetalhe();
+}
+
+function baixarCsv() {
+    const { linhas, colunas, total, temQtd } = montarDetalhe();
+    const num = v => (v || 0).toFixed(2).replace('.', ',');
+    const aspas = t => `"${String(t).replace(/"/g, '""')}"`;
+
+    const cab = ['Unidade'];
+    colunas.concat([{ chave: 'total', nome: 'Total' }]).forEach(c => {
+        cab.push(`${c.nome} (R$)`);
+        if (temQtd) cab.push(`${c.nome} (transações)`);
+    });
+
+    const linha = l => {
+        const out = [aspas(l.nome)];
+        colunas.concat([{ chave: 'total' }]).forEach(c => {
+            const v = l[c.chave] || {};
+            out.push(num(v.valor));
+            if (temQtd) out.push(v.qtd || 0);
+        });
+        return out.join(';');
+    };
+
+    const csv = '\ufeff' + [cab.map(aspas).join(';'), ...linhas.map(linha), linha(total)].join('\r\n');
+    const nome = `formas-pagamento-por-loja_${state.ctx.di}_a_${state.ctx.df}.csv`;
+
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
 // diminui a fonte até o valor caber no card (valores grandes, celular, TV)
@@ -2095,6 +2432,16 @@ function init() {
     $('fUnidade').addEventListener('change', () => aplicarFiltro({ filial: $('fUnidade').value }));
     $('fDi').addEventListener('change', () => aplicarFiltro({ di: $('fDi').value }));
     $('fDf').addEventListener('change', () => aplicarFiltro({ df: $('fDf').value }));
+
+    $('btnDetalhes').addEventListener('click', abrirDetalhe);
+    $('btnFecharDetalhe').addEventListener('click', () => $('detalhe').close());
+    $('btnCsv').addEventListener('click', baixarCsv);
+    $('detalheTabela').addEventListener('click', e => {
+        const th = e.target.closest('th[data-col]');
+        if (th) ordenarDetalhe(th.dataset.col);
+    });
+    // fecha ao tocar fora da janela
+    $('detalhe').addEventListener('click', e => { if (e.target === $('detalhe')) $('detalhe').close(); });
 
     $('rankingLista').addEventListener('click', e => {
         const item = e.target.closest('[data-unidade]');
