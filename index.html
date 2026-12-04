@@ -191,6 +191,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .painel-ativo .inicio { display: none; }
+.campo[hidden] { display: none; }
 
 /* ====== PAINEL ====== */
 .app { display: none; }
@@ -817,13 +818,18 @@ button, input, select { font: inherit; color: inherit; }
             </label>
         </div>
 
+        <label class="campo" id="campoChave">
+            <span>Senha de acesso</span>
+            <input type="password" id="chaveAcesso" autocomplete="current-password" />
+        </label>
+
         <p class="erro" id="erroInicio" role="alert"></p>
 
         <button type="submit" class="btn-grande" id="btnCarregar">Ver painel</button>
 
         <p class="inicio-rodape">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.5
+            confeitaria e food service.<br />Versão 2.6
         </p>
     </form>
 </section>
@@ -989,7 +995,10 @@ button, input, select { font: inherit; color: inherit; }
 // =============================
 // CONFIGURAÇÃO
 // =============================
-const API = 'https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas';
+// STAGING por enquanto (testes da API .NET 10 + chave de acesso).
+// Depois do swap no Azure, voltar para a URL de produção abaixo.
+const API = 'https://webapi-uteis-staging-hzbkgkgjeebpc9e8.brazilsouth-01.azurewebsites.net/api/Vendas';
+//const API = 'https://webapi-uteis-ezf9f5gaaghcgzah.brazilsouth-01.azurewebsites.net/api/Vendas';
 //const API = 'http://localhost:5277/api/Vendas';
 
 const INTERVALO_ATUALIZACAO = 15000; // 15 segundos
@@ -1187,16 +1196,49 @@ function validar(filial, di, df) {
 // =============================
 // fetch com tempo limite: sem isso, uma chamada perdida (comum no 4G ou com a tela
 // do celular bloqueada) deixa o painel "processando" para sempre
+// =============================
+// CHAVE DE ACESSO
+// =============================
+// A senha é conferida na API (cabeçalho X-Chave-Acesso), não aqui.
+// Fica guardada no aparelho: na TV, digita-se uma vez só.
+class ErroAcesso extends Error {
+    constructor() { super('senha de acesso inválida'); }
+}
+
+let chaveAcesso = lerPref('chave') || '';
+
+function pedirSenha(mensagem) {
+    chaveAcesso = '';
+    salvarPref('chave', '');
+    seqRequisicao++;                 // descarta respostas que ainda estejam a caminho
+    state.carregando = false;
+    document.body.classList.remove('carregando');
+    clearInterval(state.timer);
+    state.timer = null;
+    document.body.classList.remove('painel-ativo', 'filtros-abertos');
+    if (document.body.classList.contains('modo-tv')) sairModoTV();
+    $('campoChave').hidden = false;
+    $('chaveAcesso').value = '';
+    $('erroInicio').textContent = mensagem;
+    $('chaveAcesso').focus();
+}
+
 async function buscarJson(url, tentativas = 2) {
     for (let t = 1; t <= tentativas; t++) {
         const controle = new AbortController();
         const timer = setTimeout(() => controle.abort(), TEMPO_LIMITE);
 
         try {
-            const r = await fetch(url, { signal: controle.signal, cache: 'no-store' });
+            const r = await fetch(url, {
+                signal: controle.signal,
+                cache: 'no-store',
+                headers: { 'X-Chave-Acesso': chaveAcesso }
+            });
+            if (r.status === 401) throw new ErroAcesso();
             if (!r.ok) throw new Error(`a API respondeu com erro ${r.status}`);
             return await r.json();
         } catch (e) {
+            if (e instanceof ErroAcesso) throw e; // senha errada: não adianta tentar de novo
             const motivo = e.name === 'AbortError'
                 ? `a API não respondeu em ${TEMPO_LIMITE / 1000}s`
                 : (e instanceof TypeError ? 'falha de rede' : e.message);
@@ -1257,6 +1299,10 @@ async function buscarDados(filialNome, di, df) {
         nome => buscarFilial(filiais[nome], di, df),
         aoProgredirCarga
     );
+
+    // senha recusada vale para todas as unidades: não trata como falha parcial
+    const negado = resultados.find(r => r.status === 'rejected' && r.reason instanceof ErroAcesso);
+    if (negado) throw negado.reason;
 
     const ok = [];
     const falhas = [];
@@ -1409,6 +1455,10 @@ async function carregar(ctx, { silencioso = false } = {}) {
         atualizarStatus();
         agendarAtualizacao();
     } catch (e) {
+        if (e instanceof ErroAcesso) {
+            pedirSenha('Senha de acesso inválida ou alterada. Digite a senha novamente.');
+            throw e;
+        }
         if (id === seqRequisicao) {
             state.erro = e.message;
             atualizarStatus();
@@ -1431,6 +1481,15 @@ async function entrar() {
     $('erroInicio').textContent = erro || '';
     if (erro) return;
 
+    const digitada = $('chaveAcesso').value.trim();
+    if (digitada) chaveAcesso = digitada;
+    if (!chaveAcesso) {
+        $('campoChave').hidden = false;
+        $('erroInicio').textContent = 'Informe a senha de acesso.';
+        $('chaveAcesso').focus();
+        return;
+    }
+
     const btn = $('btnCarregar');
     btn.classList.add('loading');
     btn.textContent = 'Carregando...';
@@ -1439,9 +1498,13 @@ async function entrar() {
     try {
         await carregar({ filial, di, df });
         salvarPref('unidade', filial);
+        salvarPref('chave', chaveAcesso); // senha aceita pela API: guarda no aparelho
+        $('chaveAcesso').value = '';
+        $('campoChave').hidden = true;
         window.scrollTo(0, 0);
     } catch (e) {
         console.error(e);
+        if (e instanceof ErroAcesso) return; // pedirSenha já mostrou a mensagem
         $('erroInicio').textContent = `Não foi possível carregar: ${e.message}. Tente de novo.`;
     } finally {
         aoProgredirCarga = null;
@@ -1462,6 +1525,7 @@ async function aplicarFiltro(parcial) {
         if (window.innerWidth <= 700) abrirFiltros(false); // no celular, fecha depois de aplicar
     } catch (e) {
         console.error(e);
+        if (e instanceof ErroAcesso) return; // voltou para a tela de senha
         sincronizarFiltros(); // volta os campos para o que está na tela
         $('erroFiltros').textContent = `Não foi possível carregar: ${e.message}. Tente de novo.`;
     }
@@ -2405,6 +2469,9 @@ function init() {
 
     preencherUnidades($('unidade'), true);
     preencherUnidades($('fUnidade'), false);
+
+    // com a senha já guardada no aparelho, o campo nem aparece
+    $('campoChave').hidden = !!chaveAcesso;
 
     const salva = lerPref('unidade');
     if (salva && (salva === TODAS || filiais[salva])) $('unidade').value = salva;
