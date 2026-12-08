@@ -595,6 +595,9 @@ button, input, select { font: inherit; color: inherit; }
 .detalhe-cab h2 { font-size: 1.1rem; }
 .detalhe-cab p { font-size: .82rem; color: var(--muted); margin-top: 2px; }
 .detalhe-acoes { display: flex; gap: 8px; flex: 0 0 auto; }
+.detalhe-abas { display: flex; gap: 6px; margin-top: 10px; }
+.detalhe-abas .btn { padding: 5px 12px; font-size: .82rem; }
+.detalhe-carregando { padding: 40px 20px; text-align: center; color: var(--muted); }
 
 .detalhe-nota {
     margin: 12px 20px 0;
@@ -874,7 +877,7 @@ button, input, select { font: inherit; color: inherit; }
 
         <p class="inicio-rodape" id="rodapeInicio">
             A <strong>Bakery Food</strong> é referência em soluções para panificação,
-            confeitaria e food service.<br />Versão 2.9
+            confeitaria e food service.<br />Versão 3.0
         </p>
     </form>
 </section>
@@ -1024,6 +1027,10 @@ button, input, select { font: inherit; color: inherit; }
         <div>
             <h2 id="detalheTitulo">Formas de pagamento por loja</h2>
             <p id="detalheSub"></p>
+            <div class="detalhe-abas" role="tablist">
+                <button type="button" class="btn ativo" data-aba="formas" role="tab" aria-selected="true">Formas de pagamento</button>
+                <button type="button" class="btn" data-aba="pix" role="tab" aria-selected="false">Pix por mês</button>
+            </div>
         </div>
         <div class="detalhe-acoes">
             <button type="button" class="btn" id="btnCsv" title="Baixar a tabela para abrir no Excel">⬇ Baixar CSV</button>
@@ -1815,7 +1822,8 @@ function celula(c, temQtd, classe = '') {
     return `<td class="${classe}"><span class="valor">${fmtReal(c.valor)}</span>${qtd}</td>`;
 }
 
-function renderizarDetalhe() {
+function renderizarFormas() {
+    $('detalheTitulo').textContent = 'Formas de pagamento por loja';
     const { linhas, colunas, total, temQtd } = montarDetalhe();
     const { col, desc } = state.detalheOrdem;
     const seta = c => c === col ? (desc ? ' ▼' : ' ▲') : '';
@@ -1876,13 +1884,13 @@ function abrirDetalhe() {
 }
 
 function ordenarDetalhe(col) {
-    const o = state.detalheOrdem;
+    const o = state.detalheAba === 'pix' ? state.pixOrdem : state.detalheOrdem;
     if (o.col === col) o.desc = !o.desc;
     else { o.col = col; o.desc = col !== 'nome'; } // valores do maior para o menor; nomes de A a Z
     renderizarDetalhe();
 }
 
-function baixarCsv() {
+function baixarCsvFormas() {
     const { linhas, colunas, total, temQtd } = montarDetalhe();
     const num = v => (v || 0).toFixed(2).replace('.', ',');
     const aspas = t => `"${String(t).replace(/"/g, '""')}"`;
@@ -1912,6 +1920,205 @@ function baixarCsv() {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+
+// =============================
+// DETALHE: PIX POR MÊS (carrega só quando a aba é aberta; uma chamada por loja)
+// =============================
+state.detalheAba = 'formas';
+state.pixMensal = null; // { chave, porUnidade: [{ nome, meses: { 'AAAA-MM': { qtd, valor } } }], falhas, erro }
+state.pixOrdem = { col: 'total', desc: true };
+
+const NOMES_MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const chaveMes = (ano, mes) => `${ano}-${pad(mes)}`;
+const nomeMes = k => { const [a, m] = k.split('-'); return `${NOMES_MES[Number(m) - 1]}/${a.substring(2)}`; };
+
+function mesesDoPeriodo(di, df) {
+    const out = [];
+    let [a, m] = di.substring(0, 7).split('-').map(Number);
+    const fim = df.substring(0, 7);
+    while (chaveMes(a, m) <= fim) {
+        out.push(chaveMes(a, m));
+        if (++m > 12) { m = 1; a++; }
+    }
+    return out;
+}
+
+function renderizarDetalhe() {
+    document.querySelectorAll('.detalhe-abas .btn').forEach(b => {
+        const ativa = b.dataset.aba === state.detalheAba;
+        b.classList.toggle('ativo', ativa);
+        b.setAttribute('aria-selected', ativa);
+    });
+    if (state.detalheAba === 'pix') renderizarPix();
+    else renderizarFormas();
+}
+
+function trocarAba(aba) {
+    state.detalheAba = aba;
+    renderizarDetalhe();
+    $('detalheTabela').parentElement.scrollTop = 0;
+}
+
+async function carregarPixMensal(di, df) {
+    const chave = `${di}_${df}`;
+    state.pixMensal = { chave, carregando: true };
+    renderizarDetalhe();
+
+    const nomes = Object.keys(filiais);
+    const resultados = await emLotes(nomes, UNIDADES_EM_PARALELO, nome =>
+        buscarJson(`${API}/resumoMensalPorTipoPagamento?filialId=${encodeURIComponent(filiais[nome])}&dtInicio=${di}&dtFim=${df}`));
+
+    if (!state.pixMensal || state.pixMensal.chave !== chave) return; // período mudou no meio
+
+    const porUnidade = [], falhas = [];
+    resultados.forEach((r, i) => {
+        if (r.status !== 'fulfilled') { falhas.push(nomes[i]); console.warn(`Pix por mês ${nomes[i]}:`, r.reason); return; }
+        const meses = {};
+        (r.value || []).forEach(x => {
+            if (chaveDaForma(x.tipoPagamento) !== 'pix') return;
+            const k = chaveMes(x.ano, x.mes);
+            const c = meses[k] || (meses[k] = { qtd: 0, valor: 0 });
+            c.qtd += x.totalRegistros || 0;
+            c.valor += x.totalValor || 0;
+        });
+        porUnidade.push({ nome: nomes[i], meses });
+    });
+
+    const negado = resultados.find(r => r.status === 'rejected' && r.reason instanceof ErroAcesso);
+    state.pixMensal = {
+        chave, porUnidade, falhas,
+        erro: negado ? 'Senha recusada pela API.' : (!porUnidade.length ? 'Nenhuma unidade respondeu.' : null)
+    };
+    if ($('detalhe').open && state.detalheAba === 'pix') renderizarDetalhe();
+}
+
+function montarPix() {
+    const meses = mesesDoPeriodo(state.ctx.di, state.ctx.df);
+    const linhas = state.pixMensal.porUnidade.map(u => {
+        const l = { nome: u.nome, total: { qtd: 0, valor: 0 } };
+        meses.forEach(k => {
+            const c = u.meses[k] || { qtd: 0, valor: 0 };
+            l[k] = c;
+            l.total.qtd += c.qtd;
+            l.total.valor += c.valor;
+        });
+        return l;
+    });
+
+    const total = { nome: 'Total', total: { qtd: 0, valor: 0 } };
+    meses.forEach(k => total[k] = { qtd: 0, valor: 0 });
+    linhas.forEach(l => {
+        meses.concat('total').forEach(k => { total[k].qtd += l[k].qtd; total[k].valor += l[k].valor; });
+    });
+
+    const { col, desc } = state.pixOrdem;
+    linhas.sort((a, b) => {
+        if (col === 'nome') {
+            const r = a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base', numeric: true });
+            return desc ? -r : r;
+        }
+        const va = (a[col] || {}).qtd || 0, vb = (b[col] || {}).qtd || 0;
+        return desc ? vb - va : va - vb;
+    });
+
+    return { meses, linhas, total };
+}
+
+function celulaPix(c, classe = '') {
+    if (!c || !c.qtd) return `<td class="${classe}"><span class="valor zero">–</span><span class="qtd">&nbsp;</span></td>`;
+    return `<td class="${classe}"><span class="valor">${fmtInt(c.qtd)}</span><span class="qtd">${fmtReal(c.valor)}</span></td>`;
+}
+
+function renderizarPix() {
+    $('detalheTitulo').textContent = 'Pix por mês e por loja';
+    const ctx = state.ctx;
+    const chave = `${ctx.di}_${ctx.df}`;
+    if (!state.pixMensal || state.pixMensal.chave !== chave) { carregarPixMensal(ctx.di, ctx.df); return; }
+
+    const nota = $('detalheNota');
+    const pm = state.pixMensal;
+
+    if (pm.carregando) {
+        $('detalheSub').textContent = `${textoPeriodo(ctx.di, ctx.df)} · carregando…`;
+        nota.hidden = true;
+        $('detalheTabela').innerHTML = `<tbody><tr><td class="detalhe-carregando">Buscando o Pix de cada loja…</td></tr></tbody>`;
+        return;
+    }
+    if (pm.erro) {
+        $('detalheSub').textContent = textoPeriodo(ctx.di, ctx.df);
+        nota.hidden = false;
+        nota.textContent = `Não foi possível carregar o Pix por mês: ${pm.erro} Feche e abra de novo para tentar outra vez.`;
+        $('detalheTabela').innerHTML = '';
+        state.pixMensal = null; // próxima abertura tenta de novo
+        return;
+    }
+
+    const { meses, linhas, total } = montarPix();
+    const { col, desc } = state.pixOrdem;
+    const seta = c => c === col ? (desc ? ' ▼' : ' ▲') : '';
+
+    $('detalheSub').textContent =
+        `${textoPeriodo(ctx.di, ctx.df)} · quantidade de Pix (valor embaixo) · toque no título de uma coluna para ordenar`;
+    nota.hidden = !pm.falhas.length;
+    nota.textContent = `Não responderam: ${pm.falhas.join(', ')}.`;
+
+    $('detalheTabela').innerHTML = `
+        <thead>
+            <tr>
+                <th data-col="nome" class="${col === 'nome' ? 'ordenado' : ''}">Unidade${seta('nome')}</th>
+                ${meses.map(k => `<th data-col="${k}" class="${col === k ? 'ordenado' : ''}">${nomeMes(k)}${seta(k)}</th>`).join('')}
+                <th data-col="total" class="${col === 'total' ? 'ordenado' : ''}">Total${seta('total')}</th>
+            </tr>
+        </thead>
+        <tbody>
+            ${linhas.map(l => `
+                <tr>
+                    <td title="${esc(l.nome)}">${esc(l.nome)}</td>
+                    ${meses.map(k => celulaPix(l[k])).join('')}
+                    ${celulaPix(l.total, 'col-total')}
+                </tr>`).join('')}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td>Total</td>
+                ${meses.map(k => `<td><span class="valor">${fmtInt(total[k].qtd)}</span><span class="qtd">${fmtReal(total[k].valor)}</span></td>`).join('')}
+                <td><span class="valor">${fmtInt(total.total.qtd)}</span><span class="qtd">${fmtReal(total.total.valor)}</span></td>
+            </tr>
+        </tfoot>`;
+}
+
+function baixarCsvPix() {
+    const pm = state.pixMensal;
+    if (!pm || pm.carregando || pm.erro) return;
+    const { meses, linhas, total } = montarPix();
+    const num = v => (v || 0).toFixed(2).replace('.', ',');
+    const aspas = t => `"${String(t).replace(/"/g, '""')}"`;
+
+    const cab = ['Unidade'];
+    meses.concat('total').forEach(k => {
+        const n = k === 'total' ? 'Total' : nomeMes(k);
+        cab.push(`${n} (qtd Pix)`, `${n} (R$)`);
+    });
+    const linha = l => [aspas(l.nome), ...meses.concat('total').flatMap(k => [l[k].qtd, num(l[k].valor)])].join(';');
+
+    const csv = '﻿' + [cab.map(aspas).join(';'), ...linhas.map(linha), linha(total)].join('\r\n');
+    baixarArquivo(csv, `pix-por-mes-e-loja_${state.ctx.di}_a_${state.ctx.df}.csv`);
+}
+
+function baixarArquivo(conteudo, nome) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([conteudo], { type: 'text/csv;charset=utf-8' }));
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function baixarCsv() {
+    if (state.detalheAba === 'pix') baixarCsvPix();
+    else baixarCsvFormas();
 }
 
 // diminui a fonte até o valor caber no card (valores grandes, celular, TV)
@@ -2601,6 +2808,8 @@ function init() {
         const th = e.target.closest('th[data-col]');
         if (th) ordenarDetalhe(th.dataset.col);
     });
+    document.querySelectorAll('.detalhe-abas .btn').forEach(b =>
+        b.addEventListener('click', () => trocarAba(b.dataset.aba)));
     // fecha ao tocar fora da janela
     $('detalhe').addEventListener('click', e => { if (e.target === $('detalhe')) $('detalhe').close(); });
 
